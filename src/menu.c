@@ -1,0 +1,552 @@
+#pragma GCC diagnostic ignored "-Wformat-truncation"
+// menu.c - emulator menu drawn on the LCD with the 8x12 font (40 columns x 20 rows).
+// Controls: up/down - select, left/right - change a value / list page,
+// A or START - OK, B - back, MENU - return to the game.
+// Screens: main menu, game list (SD card), settings, info.
+// The menu draws into a normal emulator frame buffer (8-bit colour indices,
+// palette built from colors[]) and sends it through display_submit().
+#include "menu.h"
+#include "menu_font.h"
+#include "board.h"
+#include "display.h"
+#include "input.h"
+#include "audio.h"
+#include "emu.h"
+#include "settings.h"
+#include "wifi.h"
+#include "webpad.h"
+#include "esp_heap_caps.h"
+#include "log.h"
+#include "lang.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include <dirent.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include <sys/stat.h>
+
+
+#define COLS 40               // text columns (320 / 8)
+#define ROWS 20               // text rows (240 / 12)
+#define LIST_TOP 2            // first row of a list
+#define LIST_ROWS 15          // rows 2..16
+#define STATUS_ROW 18         // row of the temporary status message
+#define HELP_ROW 19           // bottom bar with the key help
+
+// colour indices used in the frame buffer (palette entries)
+enum { C_BG, C_TEXT, C_SEL_BG, C_SEL, C_BAR, C_TITLE, C_DIM, C_OK, C_ERR, C_VAL };
+#define RGB565(r, g, b) ((((r) >> 3) << 11) | (((g) >> 2) << 5) | ((b) >> 3))
+static const uint16_t colors[] = {
+    [C_BG] = RGB565(10, 14, 40),    [C_TEXT] = RGB565(220, 220, 220),
+    [C_SEL_BG] = RGB565(40, 90, 200), [C_SEL] = RGB565(255, 255, 255),
+    [C_BAR] = RGB565(30, 40, 90),   [C_TITLE] = RGB565(255, 210, 80),
+    [C_DIM] = RGB565(120, 130, 160), [C_OK] = RGB565(110, 230, 110),
+    [C_ERR] = RGB565(255, 100, 100), [C_VAL] = RGB565(255, 210, 80),
+};
+
+// ------------------------------------------------------------------ drawing
+static frame_t *fb;                  // frame being drawn (between begin() and end())
+static char status_text[COLS + 8];   // status message shown in STATUS_ROW
+static int status_color;             // its colour index
+static int64_t status_until;         // esp_timer time when the message disappears
+
+// Starts a new menu screen: takes a free frame buffer, sets the palette, clears it.
+static void begin(void)
+{
+    while (!(fb = display_acquire()))
+        vTaskDelay(1);
+    for (int i = 0; i < 256; i++) {
+        uint16_t c = i < (int)(sizeof(colors) / sizeof(colors[0])) ? colors[i] : 0;
+        fb->palette[i] = (c << 8) | (c >> 8);   // big-endian for the ILI9341
+    }
+    fb->width = 320;
+    fb->height = 240;
+    for (int y = 0; y < 240; y++)
+        memset(fb->pixels + y * FB_STRIDE, C_BG, 320);
+}
+
+// Sends the finished screen to the LCD.
+static void end(void) { display_submit(fb); fb = NULL; }
+
+// Fills nrows text rows with a colour.
+static void fill_rows(int row, int nrows, int color)
+{
+    for (int y = row * MFONT_H; y < (row + nrows) * MFONT_H && y < 240; y++)
+        memset(fb->pixels + y * FB_STRIDE, color, 320);
+}
+
+// Decodes one UTF-8 character (1-3 bytes) and advances *s.
+static int utf8_next(const char **s)
+{
+    const uint8_t *p = (const uint8_t *)*s;
+    int c = *p++;
+    if (c >= 0xE0 && p[0] && p[1]) { c = ((c & 0x0F) << 12) | ((p[0] & 0x3F) << 6) | (p[1] & 0x3F); p += 2; }
+    else if (c >= 0xC0 && p[0])    { c = ((c & 0x1F) << 6) | (p[0] & 0x3F); p += 1; }
+    *s = (const char *)p;
+    return c;
+}
+
+// Font glyph for a code point: ASCII first, then the extra glyphs (Polish letters,
+// arrows); unknown characters show as '?'.
+static int glyph_index(int cp)
+{
+    if (cp >= 32 && cp < 127) return cp - 32;
+    for (int i = 95; i < MFONT_N; i++)
+        if (mfont_cp[i] == cp) return i;
+    return '?' - 32;
+}
+
+// Draws text from column col in row row, at most maxc characters; returns the number drawn
+static int text(int col, int row, const char *s, int color, int maxc)
+{
+    int n = 0;
+    while (*s && n < maxc && col + n < COLS) {
+        const uint8_t *g = mfont[glyph_index(utf8_next(&s))];
+        uint8_t *base = fb->pixels + row * MFONT_H * FB_STRIDE + (col + n) * MFONT_W;
+        for (int y = 0; y < MFONT_H; y++)
+            for (int x = 0; x < MFONT_W; x++)
+                if (g[y] & (0x80 >> x)) base[y * FB_STRIDE + x] = color;
+        n++;
+    }
+    return n;
+}
+
+// Length of a UTF-8 string in characters.
+static int utf8_len(const char *s)
+{
+    int n = 0;
+    while (*s) { utf8_next(&s); n++; }
+    return n;
+}
+
+// Draws text right-aligned (ending one column before the edge).
+static void text_right(int row, const char *s, int color)
+{
+    text(COLS - 1 - utf8_len(s), row, s, color, COLS);
+}
+
+// Sets a status message (printf format) shown for 3 seconds.
+static void set_status(int color, const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(status_text, sizeof(status_text), fmt, ap);
+    va_end(ap);
+    status_color = color;
+    status_until = esp_timer_get_time() + 3000000;
+}
+
+// Draws the title bar, the help bar and the status message if it is still active.
+static void frame_chrome(const char *title, const char *help)
+{
+    fill_rows(0, 1, C_BAR);
+    text(1, 0, title, C_TITLE, COLS - 2);
+    fill_rows(HELP_ROW, 1, C_BAR);
+    text(0, HELP_ROW, help, C_DIM, COLS);
+    if (status_text[0] && esp_timer_get_time() < status_until)
+        text(1, STATUS_ROW, status_text, status_color, COLS - 2);
+}
+
+// List screen: labels + optional values on the right, sel = selected item,
+// top = first visible item (scroll position)
+static void draw_list(const char *title, const char *help, const char *const *labels,
+                      const char *const *values, int n, int sel, int top)
+{
+    begin();
+    frame_chrome(title, help);
+    for (int i = 0; i < LIST_ROWS && top + i < n; i++) {
+        const int k = top + i, row = LIST_TOP + i;
+        const bool s = k == sel;
+        if (s) fill_rows(row, 1, C_SEL_BG);
+        text(1, row, labels[k], s ? C_SEL : C_TEXT, values && values[k] ? 26 : COLS - 2);
+        if (values && values[k]) {
+            char v[32];
+            snprintf(v, sizeof(v), s ? "◀ %s ▶" : "%s", values[k]);
+            text_right(row, v, s ? C_SEL : C_VAL);
+        }
+    }
+    if (top > 0) text(COLS - 2, LIST_TOP, "▲", C_DIM, 1);
+    if (top + LIST_ROWS < n) text(COLS - 2, LIST_TOP + LIST_ROWS - 1, "▼", C_DIM, 1);
+    end();
+}
+
+// Screen with a single message in the middle (e.g. "Loading...").
+static void message_screen(const char *title, const char *msg)
+{
+    begin();
+    frame_chrome(title, "");
+    text(2, 9, msg, C_TITLE, COLS - 4);
+    end();
+}
+
+// ------------------------------------------------------------------ input
+// menu keys (button presses mapped by get_key)
+enum { K_NONE, K_UP, K_DOWN, K_LEFT, K_RIGHT, K_OK, K_BACK, K_MENU };
+static uint32_t in_prev;   // buttons held at the previous poll (edge detection)
+
+// Waits for a key at most timeout_ms (directions repeat when held).
+// Reads the hardware buttons, both web pads and the second pad.
+static int get_key(int timeout_ms)
+{
+    static int64_t hold_since, last_rep;
+    const int64_t until = esp_timer_get_time() + (int64_t)timeout_ms * 1000;
+    for (;;) {
+        const uint32_t now_in = input_read() | input_read_p2();
+        const uint32_t pressed = now_in & ~in_prev;
+        const int64_t t = esp_timer_get_time();
+        const uint32_t dirs = (1u << BTN_UP) | (1u << BTN_DOWN) | (1u << BTN_LEFT) | (1u << BTN_RIGHT);
+        uint32_t ev = pressed;
+        if (pressed & dirs) { hold_since = t; last_rep = t; }
+        else if ((now_in & dirs) && t - hold_since > 400000 && t - last_rep > 90000) {
+            ev = now_in & dirs;   // auto-repeat
+            last_rep = t;
+        }
+        in_prev = now_in;
+        if (emu_game_pending()) return K_MENU;   // game chosen on the web page: close the menu
+        if (ev & (1u << BTN_MENU)) return K_MENU;
+        if (ev & ((1u << BTN_A) | (1u << BTN_START) | (1u << BTN_C))) return K_OK;
+        if (ev & (1u << BTN_B)) return K_BACK;
+        if (ev & (1u << BTN_UP)) return K_UP;
+        if (ev & (1u << BTN_DOWN)) return K_DOWN;
+        if (ev & (1u << BTN_LEFT)) return K_LEFT;
+        if (ev & (1u << BTN_RIGHT)) return K_RIGHT;
+        if (ev & (1u << BTN_MUTE)) { settings.mute = !settings.mute; audio_set_mute(settings.mute); }
+        if (t >= until) return K_NONE;
+        vTaskDelay(pdMS_TO_TICKS(15));
+    }
+}
+
+// Moves the selection by d (wraps around) and scrolls the list to keep it visible.
+static void move_sel(int *sel, int *top, int n, int d)
+{
+    *sel = (*sel + d + n) % n;
+    if (*sel < *top) *top = *sel;
+    if (*sel >= *top + LIST_ROWS) *top = *sel - LIST_ROWS + 1;
+}
+
+// ------------------------------------------------------------------ helpers
+// File name part of a path.
+static const char *base_name(const char *path)
+{
+    const char *b = strrchr(path, '/');
+    return b ? b + 1 : path;
+}
+
+// Name of the current game without extension ("romtest" for the built-in ROM);
+// used for the save-state file names.
+static void game_id(char *out, size_t len)
+{
+    snprintf(out, len, "%s", base_name(emu_game_path()));
+    char *dot = strrchr(out, '.');
+    if (dot) *dot = 0;
+    if (!out[0]) snprintf(out, len, "romtest");
+}
+
+// Path of the save-state file of the current game: SD_SAVE_DIR/<game>_<slot>.sav
+static void state_path(int slot, char *out, size_t len)
+{
+    char id[128];
+    game_id(id, sizeof(id));
+    snprintf(out, len, "%s/%s_%d.sav", SD_SAVE_DIR, id, slot);
+}
+
+// true if the file exists
+static bool file_exists(const char *p)
+{
+    struct stat st;
+    return stat(p, &st) == 0;
+}
+
+// Creates SD_SAVE_DIR with all its parent folders.
+static void make_save_dir(void)
+{
+    char p[64];
+    snprintf(p, sizeof(p), "%s", SD_SAVE_DIR);
+    for (char *s = p + 1; *s; s++)
+        if (*s == '/') { *s = 0; mkdir(p, 0777); *s = '/'; }
+    mkdir(p, 0777);
+}
+
+// Copies src to dst, cut to maxc characters with ".." at the end.
+static void shorten(char *dst, const char *src, int maxc)
+{
+    // UTF-8 is unusual in game file names; cut by bytes
+    int n = strlen(src);
+    if (n <= maxc) { strcpy(dst, src); return; }
+    memcpy(dst, src, maxc - 2);
+    strcpy(dst + maxc - 2, "..");
+}
+
+// ------------------------------------------------------------------ game list
+#define MAX_GAMES 400         // games read from the folder (the rest is ignored)
+#define NAME_LEN 128          // max file name length kept
+
+// qsort comparator: case-insensitive name order
+static int cmp_names(const void *a, const void *b) { return strcasecmp(a, b); }
+
+// true if the name has a Mega Drive ROM extension
+static bool is_rom(const char *n)
+{
+    const char *e = strrchr(n, '.');
+    return e && (!strcasecmp(e, ".bin") || !strcasecmp(e, ".md") || !strcasecmp(e, ".gen") || !strcasecmp(e, ".smd"));
+}
+
+// Game list from SD_ROM_DIR, sorted, in pages. OK loads the game.
+// true = a new game was loaded
+static bool games_screen(void)
+{
+    DIR *d = opendir(SD_ROM_DIR);
+    if (!d) {
+        set_status(C_ERR, T(L_NO_SD), SD_ROM_DIR + strlen(SD_MOUNT));
+        return false;
+    }
+    char (*names)[NAME_LEN] = heap_caps_malloc(MAX_GAMES * NAME_LEN, MALLOC_CAP_SPIRAM);
+    if (!names) { closedir(d); return false; }
+    int n = 0;
+    struct dirent *e;
+    while ((e = readdir(d)) && n < MAX_GAMES)
+        if (e->d_name[0] != '.' && is_rom(e->d_name))
+            snprintf(names[n++], NAME_LEN, "%s", e->d_name);
+    closedir(d);
+    if (!n) {
+        free(names);
+        set_status(C_ERR, T(L_NO_GAMES), SD_ROM_DIR + strlen(SD_MOUNT));
+        return false;
+    }
+    qsort(names, n, NAME_LEN, cmp_names);
+
+    const char **labels = malloc(n * sizeof(char *));
+    char (*shown)[COLS] = heap_caps_malloc(n * COLS, MALLOC_CAP_SPIRAM);
+    int sel = 0, top = 0;
+    const char *cur = base_name(emu_game_path());
+    for (int i = 0; i < n; i++) {
+        char tmp[COLS];
+        shorten(tmp, names[i], COLS - 6);
+        snprintf(shown[i], COLS, "%s %s", strcmp(names[i], cur) ? " " : "▶", tmp);
+        labels[i] = shown[i];
+        if (!strcmp(names[i], cur)) sel = i;
+    }
+    move_sel(&sel, &top, n, 0);
+
+    bool loaded = false;
+    char title[COLS + 1];
+    snprintf(title, sizeof(title), T(L_GAMES_TITLE), n);
+    for (;;) {
+        draw_list(title, T(L_GAMES_HELP), labels, NULL, n, sel, top);
+        const int k = get_key(1000);
+        if (k == K_UP) move_sel(&sel, &top, n, -1);
+        else if (k == K_DOWN) move_sel(&sel, &top, n, +1);
+        else if (k == K_LEFT) { sel = sel - LIST_ROWS < 0 ? 0 : sel - LIST_ROWS; move_sel(&sel, &top, n, 0); }
+        else if (k == K_RIGHT) { sel = sel + LIST_ROWS >= n ? n - 1 : sel + LIST_ROWS; move_sel(&sel, &top, n, 0); }
+        else if (k == K_BACK || k == K_MENU) break;
+        else if (k == K_OK) {
+            char path[300];
+            snprintf(path, sizeof(path), "%s/%s", SD_ROM_DIR, names[sel]);
+            message_screen(T(L_GAME_LOADING), names[sel]);
+            if (emu_load_game(path)) { loaded = true; break; }
+            set_status(C_ERR, "%s", T(L_GAME_ERR));
+        }
+    }
+    free(labels);
+    free(shown);
+    free(names);
+    return loaded;
+}
+
+// ------------------------------------------------------------------ settings
+static const lang_str_t region_names[REGION_COUNT] = {L_REG_AUTO, L_REG_USA, L_REG_EUROPE, L_REG_JAPAN};
+
+// Settings: volume, brightness, frameskip, Wi-Fi, region, LCD test, language,
+// defaults. Values change with left/right and are saved to NVS on exit.
+static void settings_screen(void)
+{
+    enum { S_VOL, S_BRIGHT, S_SKIP, S_WIFI, S_REGION, S_LCDTEST, S_LANG, S_DEFAULTS, S_BACK, S_N };
+    static const lang_str_t label_ids[S_N] = {
+        L_S_VOLUME, L_S_BRIGHT, L_S_SKIP, L_S_WIFI,
+        L_S_REGION, L_S_LCDTEST, L_S_LANG, L_S_DEFAULTS, L_BACK,
+    };
+    const char *labels[S_N];
+    char v[S_N][24];
+    const char *values[S_N];
+    int sel = 0, top = 0;
+    const int old_region = settings.region;
+    for (;;) {
+        snprintf(v[S_VOL], 24, "%d/%d%s", settings.volume, AUDIO_VOL_MAX, audio_get_mute() ? " (mute)" : "");
+        snprintf(v[S_BRIGHT], 24, "%d%%", settings.brightness);
+        snprintf(v[S_SKIP], 24, "%d", settings.frameskip);
+        snprintf(v[S_WIFI], 24, "%s", T(settings.wifi ? L_ON : L_OFF));
+        snprintf(v[S_REGION], 24, "%s", T(region_names[settings.region]));
+        snprintf(v[S_LCDTEST], 24, "%s", T(settings.lcd_test ? L_ON : L_OFF));
+        snprintf(v[S_LANG], 24, "%s", T(L_LANG_NAME));
+        for (int i = 0; i < S_N; i++) labels[i] = T(label_ids[i]);
+        for (int i = 0; i < S_N; i++) values[i] = (i == S_BACK || i == S_DEFAULTS) ? NULL : v[i];
+        draw_list(T(L_S_TITLE), T(L_S_HELP), labels, values, S_N, sel, top);
+
+        const int k = get_key(1000);
+        int d = k == K_LEFT ? -1 : (k == K_RIGHT || k == K_OK) ? 1 : 0;
+        if (k == K_UP) move_sel(&sel, &top, S_N, -1);
+        else if (k == K_DOWN) move_sel(&sel, &top, S_N, +1);
+        else if (k == K_BACK || k == K_MENU || (k == K_OK && sel == S_BACK)) break;
+        else if (k == K_OK && sel == S_DEFAULTS) {
+            const bool wifi_was = settings.wifi;
+            settings_defaults();
+            audio_set_volume(settings.volume);
+            audio_set_mute(settings.mute);
+            display_set_backlight(settings.brightness);
+            if (settings.wifi != wifi_was) {
+                if (settings.wifi) { if (wifi_start()) webpad_start(); }
+                else wifi_stop();
+            }
+            set_status(C_OK, "%s", T(L_DEFAULTS_DONE));
+        }
+        else if (d && sel != S_DEFAULTS) switch (sel) {
+            case S_VOL:
+                settings.volume += d;
+                settings.volume = settings.volume < 0 ? 0 : settings.volume > AUDIO_VOL_MAX ? AUDIO_VOL_MAX : settings.volume;
+                audio_set_volume(settings.volume);
+                settings.mute = false;
+                audio_set_mute(false);
+                break;
+            case S_BRIGHT:
+                settings.brightness += 10 * d;
+                settings.brightness = settings.brightness < 10 ? 10 : settings.brightness > 100 ? 100 : settings.brightness;
+                display_set_backlight(settings.brightness);
+                break;
+            case S_SKIP:
+                settings.frameskip = (settings.frameskip + d + 4) % 4;
+                set_status(C_DIM, "%s", T(L_SKIP_HINT));
+                break;
+            case S_WIFI:
+                settings.wifi = !settings.wifi;
+                if (settings.wifi) {
+                    if (wifi_start()) webpad_start();
+                    set_status(C_OK, "%s", T(L_WIFI_ON));
+                } else {
+                    wifi_stop();
+                    set_status(C_ERR, "%s", T(L_WIFI_OFF));
+                }
+                break;
+            case S_REGION:
+                settings.region = (settings.region + d + REGION_COUNT) % REGION_COUNT;
+                set_status(C_DIM, "%s", T(L_REGION_HINT));
+                break;
+            case S_LCDTEST:
+                settings.lcd_test = !settings.lcd_test;
+                break;
+            case S_LANG:
+                settings.lang = (settings.lang + d + LANG_COUNT) % LANG_COUNT;
+                LOGF_MENU("Język: %s", lang_code());
+                break;
+        }
+    }
+    settings_save();
+    if (settings.region != old_region)
+        set_status(C_DIM, "%s", T(L_REGION_CHANGED));
+}
+
+// ------------------------------------------------------------------ info
+// Info screen: game, ROM size, emulation speed, Wi-Fi, free SRAM / PSRAM (refreshed every second).
+static void info_screen(void)
+{
+    for (;;) {
+        char l[10][COLS + 8], tmp[64];
+        int n = 0;
+        shorten(tmp, base_name(emu_game_path()), COLS - 7);
+        snprintf(l[n++], sizeof(l[0]), T(L_I_GAME), tmp[0] ? tmp : T(L_I_FLASH));
+        snprintf(l[n++], sizeof(l[0]), "ROM:   %u KB", (unsigned)(emu_game_size() / 1024));
+        snprintf(l[n++], sizeof(l[0]), T(L_I_EMU), emu_fps());
+        wifi_info(tmp, sizeof(tmp));
+        snprintf(l[n++], sizeof(l[0]), "Wi-Fi: %s", tmp);
+        snprintf(l[n++], sizeof(l[0]), T(L_I_SRAM),
+                 (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024));
+        snprintf(l[n++], sizeof(l[0]), T(L_I_PSRAM),
+                 (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024));
+        snprintf(l[n++], sizeof(l[0]), "%s", T(L_I_CORE));
+
+        begin();
+        frame_chrome(T(L_I_TITLE), T(L_I_HELP));
+        for (int i = 0; i < n; i++) text(1, LIST_TOP + i, l[i], C_TEXT, COLS - 2);
+        end();
+        const int k = get_key(1000);
+        if (k == K_BACK || k == K_MENU || k == K_OK) return;
+    }
+}
+
+// ------------------------------------------------------------------ main menu
+// Main menu: resume, games, save / load state (slot 1..N), reset, settings, info.
+// Blocks the emulator task until the player returns to the game.
+void menu_run(void)
+{
+    enum { M_RESUME, M_GAMES, M_SAVE, M_LOAD, M_RESET, M_SETTINGS, M_INFO, M_N };
+    static const lang_str_t label_ids[M_N] = {
+        L_M_RESUME, L_M_GAMES, L_M_SAVE, L_M_LOAD, L_M_RESET, L_M_SETTINGS, L_M_INFO,
+    };
+    const char *labels[M_N];
+    static int slot = 1;
+    int sel = 0, top = 0;
+    in_prev = input_read() | input_read_p2();
+    status_text[0] = 0;
+    LOGF_MENU("Menu otwarte");
+
+    for (;;) {
+        char sv[2][24], path[300];
+        const char *values[M_N] = {0};
+        for (int i = 0; i < 2; i++) {
+            state_path(slot, path, sizeof(path));
+            snprintf(sv[i], 24, T(file_exists(path) ? L_SLOT_SAVED : L_SLOT_EMPTY), slot);
+        }
+        for (int i = 0; i < M_N; i++) labels[i] = T(label_ids[i]);
+        values[M_SAVE] = sv[0];
+        values[M_LOAD] = sv[1];
+        char title[COLS + 1], id[64];
+        game_id(id, sizeof(id));
+        snprintf(title, sizeof(title), "MENU - %.30s", id);
+        draw_list(title, T(L_M_HELP), labels, values, M_N, sel, top);
+
+        const int k = get_key(1000);
+        if (k == K_UP) move_sel(&sel, &top, M_N, -1);
+        else if (k == K_DOWN) move_sel(&sel, &top, M_N, +1);
+        else if ((k == K_LEFT || k == K_RIGHT) && (sel == M_SAVE || sel == M_LOAD))
+            slot = (slot - 1 + (k == K_RIGHT ? 1 : 3)) % 4 + 1;
+        else if (k == K_MENU || k == K_BACK || (k == K_OK && sel == M_RESUME)) {
+            if (emu_has_game() || emu_game_pending()) break;
+            set_status(C_ERR, "%s", T(L_NO_GAME));
+        } else if (k == K_OK) {
+            switch (sel) {
+            case M_GAMES:
+                if (games_screen()) goto out;
+                break;
+            case M_SAVE:
+                make_save_dir();
+                state_path(slot, path, sizeof(path));
+                message_screen(T(L_SAVE_TITLE), T(L_SAVING));
+                if (emu_save_state(path)) set_status(C_OK, T(L_SAVED_SLOT), slot);
+                else set_status(C_ERR, "%s", T(L_SAVE_ERR));
+                break;
+            case M_LOAD:
+                state_path(slot, path, sizeof(path));
+                if (!file_exists(path)) { set_status(C_ERR, T(L_SLOT_IS_EMPTY), slot); break; }
+                message_screen(T(L_LOAD_TITLE), T(L_LOADING));
+                if (emu_load_state(path)) goto out;
+                set_status(C_ERR, "%s", T(L_LOAD_ERR));
+                break;
+            case M_RESET:
+                emu_reset();
+                goto out;
+            case M_SETTINGS:
+                settings_screen();
+                break;
+            case M_INFO:
+                info_screen();
+                break;
+            }
+        }
+    }
+out:
+    settings_save();
+    LOGF_MENU("Powrót do gry");
+}

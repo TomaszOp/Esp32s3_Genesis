@@ -1,0 +1,371 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#111">
+<title>Genesis Pad</title>
+<script src="/lang.js"></script>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;
+-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+body{background:#111;color:#ddd;font-family:system-ui,sans-serif;display:flex;flex-direction:column;
+height:100vh;height:100dvh;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+header{display:flex;align-items:center;gap:8px;padding:4px 10px;flex:0 0 auto;background:#1b1b1b;border-bottom:2px solid #c22}
+header b{flex:1;text-align:center;font-size:16px;letter-spacing:1px}
+header button{color:#eee;background:#2a2a2a;border:2px solid #555;border-radius:8px;font:bold 14px system-ui,sans-serif;
+padding:6px 10px;white-space:nowrap;touch-action:manipulation}
+#tabs{display:none;gap:6px;flex:1;justify-content:center}
+#tabs button.cur{background:#c22;border-color:#f55;color:#fff}
+body.ctl #tabs{display:flex}
+body.ctl #title{display:none}
+body.menu #back,body.menu #swap,body.pg #swap{display:none}
+#st{font-size:12px;min-width:60px;text-align:right;color:#f77}
+#st.on{color:#7e7}
+@media (max-width:700px){header{gap:5px;padding:4px 6px}header button{font-size:12px;padding:5px 6px}#st{min-width:0}}
+#hint{display:none;text-align:center;font-size:13px;padding:3px;color:#999}
+.view{display:none;flex:1;min-height:0}
+/* ---- menu ---- */
+#vMenu.show{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5vmin;padding:16px}
+#vMenu nav{display:flex;flex-wrap:wrap;justify-content:center;gap:5vmin;width:100%}
+#vMenu nav button{flex:1 1 0;min-width:150px;max-width:340px;height:clamp(90px,34vmin,200px);border:none;border-radius:18px;
+background:#c22;color:#fff;font:bold clamp(24px,8vmin,44px) system-ui,sans-serif;line-height:1.1}
+#vMenu nav button.p2{background:#2463c9}
+#vMenu nav button small{display:block;font-size:.42em;font-weight:normal;opacity:.85;margin-top:6px}
+#vMenu nav button:active{filter:brightness(1.3)}
+#vMenu p{margin:0;font-size:14px;text-align:center;color:#999;max-width:520px}
+#vMenu nav.small button{flex:0 1 auto;min-width:150px;height:clamp(48px,12vmin,66px);font-size:clamp(17px,4.6vmin,24px);background:#3a3a3a;border:2px solid #666}
+/* ---- strony Wi-Fi i gier ---- */
+.page.show{display:block;overflow:auto;touch-action:pan-y;user-select:text;-webkit-user-select:text}
+.page>div,.page form{max-width:760px;margin:0 auto;padding:10px 14px 28px;display:flex;flex-direction:column;gap:10px;font-size:15px}
+.page form{max-width:460px;font-size:16px;gap:12px}
+.page button{font:bold 15px system-ui,sans-serif;padding:10px 14px;border:none;border-radius:10px;color:#fff;background:#444;touch-action:manipulation}
+.page button:disabled{opacity:.4}
+#gBar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#gBar span{flex:1;min-width:120px;color:#999}
+#gList{list-style:none;margin:0;padding:0;border:2px solid #444;border-radius:10px}
+#gList li{display:flex;align-items:center;gap:10px;padding:6px 10px;border-top:1px solid #333}
+#gList li:first-child{border-top:none}
+#gList li.cur{background:#2a1414}
+#gList .n{flex:1;min-width:0;overflow-wrap:anywhere}
+#gList .s{color:#999;white-space:nowrap;font-size:13px}
+#gList button.run{background:#2a8a3a}
+#gList button.del{background:#a22;padding:8px 12px}
+#gList .empty{justify-content:center;color:#999;padding:14px}
+#gMsg,#wMsg{min-height:1.3em;font-weight:bold}
+.err{color:#f88}.ok{color:#7e7}
+#gProg{width:100%;height:14px;display:none;accent-color:#c22}
+.page fieldset{border:2px solid #444;border-radius:10px;padding:8px 12px;display:flex;flex-direction:column;gap:8px}
+.page label{display:flex;align-items:center;gap:8px}
+.page input[type=text],.page input[type=password]{width:100%;font:16px monospace;padding:10px;border-radius:8px;border:2px solid #555;background:#222;color:#fff}
+.page input[type=radio],.page input[type=checkbox]{width:20px;height:20px;accent-color:#c22}
+.page .row{display:flex;gap:10px;flex-wrap:wrap}
+.page .row button{flex:1;min-width:140px;font-size:17px;padding:12px;background:#c22}
+.page .row button.warn{background:#555}
+.page small{color:#999}
+/* ---- pad ---- */
+main.view{align-items:center;justify-content:space-between;padding:2vmin 5vmin;gap:3vmin;width:100%;max-width:1200px;margin:0 auto}
+main.view.show{display:flex}
+body.lefty main.view{flex-direction:row-reverse}
+.b{touch-action:none;border:none;color:#fff;font:bold clamp(14px,4.5vmin,24px) system-ui,sans-serif;padding:0;
+display:flex;align-items:center;justify-content:center;box-shadow:0 4px 0 #000a}
+.b.on{transform:translateY(3px) scale(.96);box-shadow:0 1px 0 #000a;filter:brightness(1.4)}
+#dpad{flex:0 0 auto;display:grid;--s:min(21vmin,10vw,120px);grid-template:repeat(3,var(--s))/repeat(3,var(--s));gap:0}
+#dpad .b{background:#333;font-size:calc(var(--s)*.38)}
+#dpad .u{border-radius:12px 12px 0 0}#dpad .d{border-radius:0 0 12px 12px}
+#dpad .l{border-radius:12px 0 0 12px}#dpad .r{border-radius:0 12px 12px 0}
+#dpad .c{background:#333;box-shadow:0 4px 0 #000a}
+#lft{flex:0 0 auto;display:flex;flex-direction:column;align-items:center;gap:2vmin}
+#mode{color:#eee;background:#2a2a2a;border:2px solid #555;border-radius:999px;font:bold clamp(12px,3.4vmin,16px) system-ui,sans-serif;
+padding:5px 14px;touch-action:manipulation;white-space:nowrap}
+#base{display:none;position:relative;width:min(60vmin,40vw,360px);height:min(60vmin,40vw,360px);border-radius:50%;
+background:radial-gradient(circle,#2a2a2a 0,#1c1c1c 70%);border:4px solid #444;touch-action:none}
+#base::before,#base::after{content:"";position:absolute;background:#555;opacity:.5}
+#base::before{left:50%;top:8%;bottom:8%;width:3px;margin-left:-1px}
+#base::after{top:50%;left:8%;right:8%;height:3px;margin-top:-1px}
+#knob{position:absolute;left:50%;top:50%;width:38%;height:38%;transform:translate(-50%,-50%);border-radius:50%;
+background:radial-gradient(circle at 40% 35%,#777,#333);box-shadow:0 4px 10px #000a;pointer-events:none}
+body.p2 #knob{background:radial-gradient(circle at 40% 35%,#6a8fd8,#1d3f80)}
+body:not(.p2) #knob{background:radial-gradient(circle at 40% 35%,#e66,#811)}
+body.stick #base{display:block}body.stick #dpad{display:none}
+#mid{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4vmin;min-width:0}
+#mid div{display:flex;gap:2vmin}
+#mid .b{width:min(16vw,140px);height:min(11vmin,54px);border-radius:999px;background:#444;font-size:clamp(12px,3.6vmin,18px)}
+#mid .b.v{background:#2c2c2c}
+#abc{flex:0 0 auto;display:flex;align-items:flex-end;gap:min(3vmin,18px);--s:min(22vmin,11vw,124px)}
+#abc .b{width:var(--s);height:var(--s);border-radius:50%;background:#b11;font-size:calc(var(--s)*.36)}
+#abc .b[data-b="4"]{margin-bottom:calc(var(--s)*.35)}
+#abc .b[data-b="5"]{margin-bottom:calc(var(--s)*.7)}
+body.lefty #abc{flex-direction:row-reverse}
+body.p2 #abc .b{background:#1d55b5}
+@media (orientation:portrait){
+  body.ctl #hint{display:block}
+  main.view{flex-direction:column-reverse;justify-content:space-around}
+  body.lefty main.view{flex-direction:column}
+  #dpad{--s:min(19vw,11vh)}#abc{--s:min(22vw,12vh)}#mid{flex:0 0 auto}
+  #base{width:min(70vw,38vh);height:min(70vw,38vh)}
+}
+</style></head><body class="menu">
+<header>
+<button id="back" data-t="back"></button>
+<b id="title">SEGA MEGA DRIVE</b>
+<span id="tabs"><button data-go="pad1" id="t1">PAD 1</button><button data-go="pad2" id="t2">PAD 2</button></span>
+<button id="swap" data-t="swap"></button>
+<button id="fs"></button>
+<span id="st">...</span>
+</header>
+<div id="hint" data-t="hint"></div>
+
+<div id="vMenu" class="view show">
+<nav>
+<button data-go="pad1">PAD 1<small data-t="p1"></small></button>
+<button data-go="pad2" class="p2">PAD 2<small data-t="p2"></small></button>
+</nav>
+<nav class="small"><button data-go="roms" data-t="games"></button><button data-go="wifi">&#9881; WIFI</button></nav>
+<p data-t="help"></p>
+</div>
+
+<div id="vRoms" class="view page"><div>
+<div id="gBar"><span id="gInfo"></span><button id="gRef" data-t="gRef"></button><button id="gAdd" data-t="gAdd"></button></div>
+<input type="file" id="gFile" accept=".bin,.md,.gen,.smd" multiple hidden>
+<progress id="gProg" max="100" value="0"></progress>
+<div id="gMsg"></div>
+<ul id="gList"></ul>
+<small id="gFree"></small>
+<small data-t="gHelp"></small>
+</div></div>
+
+<div id="vWifi" class="view page">
+<form id="wForm" autocomplete="off">
+<fieldset><legend data-t="wMode"></legend>
+<label><input type="radio" name="mode" value="ap" checked> <span data-t="wModeAp"></span></label>
+<label><input type="radio" name="mode" value="sta"> <span data-t="wModeSta"></span></label>
+</fieldset>
+<label for="wSsid" data-t="wSsid"></label>
+<input type="text" id="wSsid" maxlength="32" required>
+<label for="wPass" data-t="wPass"></label>
+<input type="password" id="wPass" maxlength="63">
+<label><input type="checkbox" id="wShow"> <span data-t="wShow"></span></label>
+<div id="wMsg"></div>
+<div class="row"><button type="submit" data-t="wSave"></button><button type="button" class="warn" id="wRestart" data-t="wRestart"></button></div>
+<small id="wNow"></small>
+<small data-t="wHelp"></small>
+</form>
+</div>
+
+<main id="vPad" class="view">
+<div id="lft">
+<div id="base"><div id="knob"></div></div>
+<div id="dpad">
+<i class="c" style="visibility:hidden"></i><button class="b u" data-b="0">&#9650;</button><i class="c" style="visibility:hidden"></i>
+<button class="b l" data-b="2">&#9664;</button><i class="c"></i><button class="b r" data-b="3">&#9654;</button>
+<i class="c" style="visibility:hidden"></i><button class="b d" data-b="1">&#9660;</button><i class="c" style="visibility:hidden"></i>
+</div></div>
+<div id="mid">
+<button class="b" data-b="7">START</button>
+<button class="b" data-b="8">MENU</button>
+<button class="b v" data-b="9">MUTE</button>
+<button id="mode"></button>
+</div>
+<div id="abc"><button class="b" data-b="6">A</button><button class="b" data-b="4">B</button><button class="b" data-b="5">C</button></div>
+</main>
+
+<script>
+const $=id=>document.getElementById(id);
+let ws=null,pad=0,sent=-1,keys=0,stKey='conn';const pts=new Map(),st=$('st');
+// ---- język: L z /lang.js, taki sam jak w menu emulatora (Ustawienia) ----
+if(typeof L!='object')window.L={};
+const t=k=>L[k]||k;
+function applyLang(){
+  document.documentElement.lang=t('lang');
+  document.querySelectorAll('[data-t]').forEach(e=>e.innerHTML=t(e.dataset.t));
+  if(typeof fsLabel=='function')fsLabel();
+  if(typeof modeLabel=='function')modeLabel();
+  setSt(stKey);
+}
+function setSt(k){stKey=k;st.textContent=t(k);st.className=k=='ok'?'on':''}
+const tt=k=>{const d=document.createElement('textarea');d.innerHTML=t(k);return d.value};   // bez znaczników HTML
+// ---- widoki: /, /pad1, /pad2 (bez przeładowania - pełny ekran zostaje) ----
+function show(v,push){
+  const n=v=='pad2'?2:v=='pad1'?1:0,pg=v=='wifi'||v=='roms'?v:'';
+  if(pad&&n!=pad)send(0,true);          // puść przyciski starego pada
+  pad=n;pts.clear();keys=0;if(typeof stickEnd=='function'&&stickId!==null)stickEnd();
+  document.body.classList.toggle('menu',!n&&!pg);
+  document.body.classList.toggle('pg',!!pg);
+  $('vWifi').classList.toggle('show',pg=='wifi');$('vRoms').classList.toggle('show',pg=='roms');
+  $('title').innerHTML=pg=='wifi'?'WIFI':pg=='roms'?t('games'):'SEGA MEGA DRIVE';
+  if(pg=='wifi')wifiLoad();if(pg=='roms')gLoad();
+  document.body.classList.toggle('ctl',!!n);
+  document.body.classList.toggle('p2',n==2);
+  $('vMenu').classList.toggle('show',!n&&!pg);
+  $('vPad').classList.toggle('show',!!n);
+  $('t1').classList.toggle('cur',n==1);$('t2').classList.toggle('cur',n==2);
+  document.title=n?'Genesis PAD '+n:'Genesis Pad';
+  if(push)history.pushState(null,'',n?'/pad'+n:pg?'/'+pg:'/');
+  sent=-1;upd();
+}
+document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>show(b.dataset.go,true));
+$('back').onclick=()=>show('',true);
+addEventListener('popstate',()=>show(location.pathname.slice(1),false));
+// ---- leworęczny: zamiana stron, zapamiętana w przeglądarce ----
+function lefty(on){document.body.classList.toggle('lefty',on);try{localStorage.lefty=on?1:0}catch(e){}}
+$('swap').onclick=()=>lefty(!document.body.classList.contains('lefty'));
+try{lefty(localStorage.lefty=='1')}catch(e){}
+// ---- krzyżak albo gałka analogowa (8 kierunków), zapamiętane w przeglądarce ----
+const mode=$('mode');
+function modeLabel(){mode.innerHTML=t(document.body.classList.contains('stick')?'dpad':'stick')}
+function setStick(on){document.body.classList.toggle('stick',on);modeLabel();
+  try{localStorage.stick=on?1:0}catch(e){}stickEnd()}
+mode.onclick=()=>setStick(!document.body.classList.contains('stick'));
+const base=$('base'),knob=$('knob');let stickId=null,stickBits=0;
+function stickMove(e){
+  const r=base.getBoundingClientRect(),R=r.width/2;
+  let dx=e.clientX-(r.left+R),dy=e.clientY-(r.top+R);
+  const d=Math.hypot(dx,dy),max=R*0.62;
+  if(d>max){dx=dx*max/d;dy=dy*max/d}
+  knob.style.transform='translate(calc(-50% + '+dx+'px),calc(-50% + '+dy+'px))';
+  let b=0;
+  if(d>R*0.22){                       // martwa strefa w środku
+    const a=Math.atan2(-dy,dx)*180/Math.PI;   // 0 = prawo, 90 = góra
+    const s=((Math.round(a/45)%8)+8)%8;       // 8 sektorów po 45 stopni
+    b=[8,9,1,5,4,6,2,10][s];          // bity: 1 góra, 2 dół, 4 lewo, 8 prawo
+  }
+  if(b!=stickBits){stickBits=b;if(navigator.vibrate&&b)navigator.vibrate(8);upd()}
+}
+function stickEnd(){stickId=null;stickBits=0;knob.style.transform='translate(-50%,-50%)';upd()}
+try{setStick(localStorage.stick=='1')}catch(e){setStick(false)}
+// ---- pełny ekran + poziomo (Android) ----
+const fs=$('fs'),de=document.documentElement;
+const isFs=()=>!!(document.fullscreenElement||document.webkitFullscreenElement);
+if(!(de.requestFullscreen||de.webkitRequestFullscreen))fs.style.display='none';
+function fsLabel(){fs.innerHTML=t(isFs()?'fsExit':'fs')}
+fsLabel();
+document.addEventListener('fullscreenchange',fsLabel);document.addEventListener('webkitfullscreenchange',fsLabel);
+fs.onclick=async()=>{try{
+  if(isFs())(document.exitFullscreen||document.webkitExitFullscreen).call(document);
+  else{await (de.requestFullscreen||de.webkitRequestFullscreen).call(de);
+    if(screen.orientation&&screen.orientation.lock)screen.orientation.lock('landscape').catch(()=>{});}
+}catch(e){}};
+// ---- WebSocket: 3 bajty [nr pada, maska lo, maska hi] ----
+function conn(){
+  setSt('conn');
+  ws=new WebSocket('ws://'+location.host+'/ws');ws.binaryType='arraybuffer';
+  ws.onopen=()=>{setSt('ok');sent=-1;upd()};
+  ws.onclose=()=>{setSt('lost');setTimeout(conn,1000)};
+}
+function send(m,force){
+  if(!pad||!ws||ws.readyState!=1)return;
+  if(m!=sent||force){ws.send(new Uint8Array([pad,m&255,m>>8]));sent=m}
+}
+const K={ArrowUp:0,ArrowDown:1,ArrowLeft:2,ArrowRight:3,KeyX:4,KeyC:5,KeyZ:6,Enter:7,Escape:8,KeyM:9};
+function mask(){let m=keys|stickBits;for(const p of pts.values()){const el=document.elementFromPoint(p.x,p.y);
+  const b=el&&el.closest('[data-b]');if(b)m|=1<<b.dataset.b}return m}
+function upd(force){
+  const m=pad?mask():0;
+  document.querySelectorAll('#vPad [data-b]').forEach(b=>b.classList.toggle('on',!!(m&(1<<b.dataset.b))));
+  send(m,force);
+}
+function pd(e){if(!pad||e.target.closest('header')||e.target==mode)return;e.preventDefault();
+  if(e.target.closest('#base')){if(stickId===null){stickId=e.pointerId;stickMove(e)}return}
+  pts.set(e.pointerId,{x:e.clientX,y:e.clientY});if(navigator.vibrate)navigator.vibrate(12);upd()}
+function pm(e){if(e.pointerId===stickId){e.preventDefault();stickMove(e);return}
+  if(pts.has(e.pointerId)){e.preventDefault();pts.set(e.pointerId,{x:e.clientX,y:e.clientY});upd()}}
+function pu(e){if(e.pointerId===stickId){stickEnd();return}if(pts.delete(e.pointerId))upd()}
+document.addEventListener('pointerdown',pd,{passive:false});
+document.addEventListener('pointermove',pm,{passive:false});
+['pointerup','pointercancel'].forEach(t=>document.addEventListener(t,pu));
+document.addEventListener('contextmenu',e=>e.preventDefault());
+document.addEventListener('keydown',e=>{if(pad&&e.code in K){e.preventDefault();keys|=1<<K[e.code];upd()}});
+document.addEventListener('keyup',e=>{if(e.code in K){keys&=~(1<<K[e.code]);upd()}});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){pts.clear();keys=0;stickEnd()}});
+setInterval(()=>upd(true),500);   // co 0,5 s potwierdzenie stanu
+// ---- ustawienia Wi-Fi (zapis w urządzeniu, działają po restarcie) ----
+let wCfg=null;
+function wSay(m,c){const e=$('wMsg');e.textContent=m;e.className=c||''}
+function wMode(){return document.querySelector('input[name=mode]:checked').value}
+function wFill(){if(!wCfg)return;const sta=wMode()=='sta';
+  $('wSsid').value=sta?wCfg.ssid:wCfg.ap_ssid;$('wPass').value=sta?wCfg.pass:wCfg.ap_pass}
+async function wifiLoad(){
+  wSay(tt('loading'));
+  try{const r=await fetch('/api/wifi',{cache:'no-store'});wCfg=await r.json();
+    document.querySelector('input[name=mode][value='+wCfg.mode+']').checked=true;wFill();
+    $('wNow').textContent=wCfg.now?tt('wNow')+wCfg.now:'';wSay('')}
+  catch(e){wSay(tt('wLoadErr'),'err')}
+}
+document.querySelectorAll('input[name=mode]').forEach(r=>r.onchange=wFill);
+$('wShow').onchange=e=>{$('wPass').type=e.target.checked?'text':'password'};
+$('wForm').onsubmit=async e=>{
+  e.preventDefault();
+  const ssid=$('wSsid').value,pass=$('wPass').value;
+  if(ssid.length<1||ssid.length>32){wSay(tt('wSsidLen'),'err');return}
+  if(pass.length>0&&pass.length<8){wSay(tt('wPassLen'),'err');return}
+  wSay(tt('wSaving'));
+  try{const r=await fetch('/api/wifi',{method:'POST',body:new URLSearchParams({mode:wMode(),ssid:ssid,pass:pass})});
+    const m=await r.text();
+    if(r.ok){if(wCfg){if(wMode()=='sta'){wCfg.ssid=ssid;wCfg.pass=pass}else{wCfg.ap_ssid=ssid;wCfg.ap_pass=pass}}
+      wSay(tt('wSaved'),'ok')}else wSay(m,'err')}
+  catch(e){wSay(tt('connErr'),'err')}
+};
+$('wRestart').onclick=async()=>{
+  if(!confirm(tt('wRestartAsk')))return;
+  try{await fetch('/api/restart',{method:'POST'})}catch(e){}
+  wSay(tt('wRestarting'),'ok');
+};
+// ---- gry na karcie SD: uruchom, usuń, wgraj ----
+let gBusy=false;
+const gEsc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const gSize=n=>n<1024?n+' B':n<1048576?(n/1024).toFixed(0)+' KB':n<1073741824?(n/1048576).toFixed(2)+' MB':(n/1073741824).toFixed(2)+' GB';
+function gMsg(s,err){const m=$('gMsg');m.textContent=s||'';m.className=err?'err':'ok'}
+async function gLoad(){
+  const ul=$('gList');ul.innerHTML='<li class="empty">'+t('loading')+'</li>';
+  try{
+    const r=await fetch('/api/roms',{cache:'no-store'});
+    if(!r.ok)throw new Error(await r.text());
+    const j=await r.json();
+    $('gInfo').textContent='/roms/md · '+j.entries.length;
+    $('gFree').textContent=j.total?tt('gFree')+gSize(j.free)+tt('gOf')+gSize(j.total):'';
+    const e=j.entries.sort((a,b)=>a.n.localeCompare(b.n,undefined,{sensitivity:'base'}));
+    if(!e.length){ul.innerHTML='<li class="empty">'+t('gEmpty')+'</li>';return}
+    ul.innerHTML=e.map((x,i)=>'<li data-i="'+i+'"'+(x.n==j.cur?' class="cur"':'')+'><span class="n">'+(x.n==j.cur?'&#9654; ':'')+gEsc(x.n)+
+      '</span><span class="s">'+gSize(x.s)+'</span><button class="run">'+t('gRun')+'</button><button class="del">&#10005;</button></li>').join('');
+    ul.querySelectorAll('li').forEach(li=>{const x=e[li.dataset.i];
+      li.querySelector('.run').onclick=()=>gRun(x);li.querySelector('.del').onclick=()=>gDel(x)});
+  }catch(err){ul.innerHTML='';gMsg(tt('gListErr')+err.message,true)}
+}
+async function gRun(x){
+  try{const r=await fetch('/api/run?name='+encodeURIComponent(x.n),{method:'POST'});
+    gMsg(r.ok?tt('gRunning')+x.n:await r.text(),!r.ok);if(r.ok)setTimeout(gLoad,1500)}
+  catch(err){gMsg(tt('connErr'),true)}
+}
+async function gDel(x){
+  if(gBusy||!confirm(tt('gDelAsk')+' "'+x.n+'"?'))return;
+  try{const r=await fetch('/api/delete?name='+encodeURIComponent(x.n),{method:'POST'});
+    gMsg(r.ok?tt('gDeleted')+x.n:await r.text(),!r.ok)}
+  catch(err){gMsg(tt('connErr'),true)}
+  gLoad();
+}
+function gPut(f){return new Promise((ok,bad)=>{
+  const x=new XMLHttpRequest();
+  x.open('POST','/api/upload?name='+encodeURIComponent(f.name));
+  x.upload.onprogress=e=>{if(e.lengthComputable)$('gProg').value=e.loaded*100/e.total};
+  x.onload=()=>x.status==200?ok():bad(new Error(x.responseText||('HTTP '+x.status)));
+  x.onerror=()=>bad(new Error(tt('connErr')));
+  x.send(f)})}
+$('gRef').onclick=()=>{gMsg('');gLoad()};
+$('gAdd').onclick=()=>{if(!gBusy)$('gFile').click()};
+$('gFile').onchange=async()=>{
+  const files=[...$('gFile').files];$('gFile').value='';
+  if(!files.length)return;
+  gBusy=true;$('gAdd').disabled=true;$('gProg').style.display='block';
+  let done=0;
+  try{for(const f of files){gMsg(tt('gUploading')+(done+1)+'/'+files.length+': '+f.name);$('gProg').value=0;await gPut(f);done++}
+    gMsg(tt('gUploaded')+done)}
+  catch(err){gMsg(tt('gUpErr')+' ('+files[done].name+'): '+err.message,true)}
+  gBusy=false;$('gAdd').disabled=false;$('gProg').style.display='none';
+  gLoad();
+};
+applyLang();
+show(location.pathname.slice(1),false);
+conn();
+</script>
+</body></html>
