@@ -139,6 +139,27 @@ This file describes the program from a developer's point of view: the functional
 - **New setting:** a field in `settings_t`, a `DEF_*` in `board.h`, a key in `settings_load/save`, an item in `settings_screen()` and its strings in `lang.h`.
 - **New log group:** `#define LOG_X "x"` in `board.h` and a `LOGF_X` block in `log.h`.
 
+## 5. Changes in the Gwenesis library
+`components/gwenesis/` is the Gwenesis emulator core by bzhxx ([github.com/bzhxx/gwenesis](https://github.com/bzhxx/gwenesis), commit `168e466`). It was taken from the copy in [ducalex/retro-go](https://github.com/ducalex/retro-go) (`gwenesis/components/gwenesis`). The table compares the three versions of the library. Files not listed are identical to the original. The stray `src/cpus/Z80/Z80.o` from the original was not copied.
+
+| File and place | Change | Origin |
+|---|---|---|
+| `src/bus/gwenesis_bus.c`: `ROM_DATA` | A pointer instead of a fixed `ROM_DATA[MAX_ROM_SIZE]` array. | retro-go |
+| `src/bus/gwenesis_bus.c`: `load_cartridge()` | With `RETRO_GO` defined, the ROM buffer given by the frontend is used in place and not copied, which saves up to 4 MB of PSRAM. Without it the buffer is copied into a `realloc` area aligned to 64 KB. The old `memset` of the ROM area is gone. | retro-go |
+| `src/bus/gwenesis_bus.c`: `load_cartridge()` | De-interleaving of `.smd` files with a 512-byte header. | retro-go |
+| `src/cpus/M68K/m68k.h` | `extern unsigned char *ROM_DATA;` matches the pointer above. | retro-go |
+| `src/vdp/gwenesis_vdp_mem.c`: `VRAM` | A pointer instead of a fixed 64 KB array, so the frontend allocates VRAM (`emu_init()` puts it in SRAM, or in PSRAM as a fallback). | retro-go |
+| `src/vdp/gwenesis_vdp_gfx.c` | `<stdint.h>` instead of its own `typedef`s, and `extern unsigned char *VRAM`. | retro-go |
+| `src/vdp/gwenesis_vdp_gfx.c`: `gwenesis_vdp_render_line()` | Writes 8-bit colour indices (CRAM number) into the frame buffer instead of RGB565. The palette is converted once per frame (`emu.c`, `CRAM565`). The code for the Game & Watch targets (`GNW_TARGET_*`) and the H32→H40 upscaling (`blit_4to5_line`, commented out) were removed. A 256-pixel game is drawn 256 wide and centred by `display.c`. In highlight/shadow mode the index of the plane is written without the lighter or darker shade, so that effect is not shown. | retro-go |
+| `src/sound/ym2612.c`: start of the file | `GW_EXT_RAM`, `GW_PROF_*` and `GW_YM_OFFLOAD` macros, active with `ESP_PLATFORM`. | this project |
+| `src/sound/ym2612.c`: `tl_tab`, `lfo_pm_table` | Marked `GW_EXT_RAM` (`EXT_RAM_BSS_ATTR`), so they live in PSRAM and SRAM stays free for Wi-Fi. `tl_tab` alone is 26 KB. | this project |
+| `src/sound/ym2612.c`: `YM2612Update()` | The sum of the channels is clamped to int16 instead of wrapping around, so loud passages no longer crackle. | this project |
+| `src/sound/ym2612.c`: `ym_reg_write()` | The register write without time sync, split out of `YM2612Write()` and shared by both modes. Only comments were dropped. | this project |
+| `src/sound/ym2612.c`: `#if GW_YM_OFFLOAD` block | New: `ym_offload_set_log()`, `ym_offload_log_count()`, `ym_offload_sync_timers()`, `ym_offload_render()` and offload versions of `ym2612_run()`, `YM2612Write()` and `YM2612Read()`. Core 1 logs register writes with their sample number and keeps its own copy of timers A/B and the status. Core 0 replays the log on the full chip. `ym_log_overflow` reports a full log. The original functions stay in the `#else` branch (PC build). | this project |
+| `src/sound/ym2612.h` | Declarations of the `ym_offload_*` functions and `ym_log_overflow`. | this project |
+| `src/sound/ym2612.c`, `ym2612.h` | Line endings changed from CRLF to LF. | this project |
+| `CMakeLists.txt` (component) | Rewritten for plain ESP-IDF (`idf_component_register`, no `retro-go` component). Defines `RETRO_GO=1` and sets `-O2 -w -std=gnu17`. | this project |
+
 <br>
 
 ---
@@ -286,3 +307,24 @@ Ten plik opisuje program od strony programisty: moduły funkcjonalne, które zad
 - **Nowy napis na stronie:** dodaj klucz do `lang_pl.json` i `lang_en.json`. W HTML użyj `data-t="klucz"`, w JavaScript `t('klucz')`.
 - **Nowe ustawienie:** pole w `settings_t`, `DEF_*` w `board.h`, klucz w `settings_load/save`, pozycja w `settings_screen()` i napisy w `lang.h`.
 - **Nowa grupa logów:** `#define LOG_X "x"` w `board.h` i blok `LOGF_X` w `log.h`.
+
+## 5. Zmiany w bibliotece Gwenesis
+`components/gwenesis/` to rdzeń emulatora Gwenesis autorstwa bzhxx ([github.com/bzhxx/gwenesis](https://github.com/bzhxx/gwenesis), commit `168e466`). Wzięto go z kopii w [ducalex/retro-go](https://github.com/ducalex/retro-go) (`gwenesis/components/gwenesis`). Tabela porównuje te trzy wersje biblioteki. Pliki, których tu nie ma, są takie same jak w oryginale. Zbędnego pliku `src/cpus/Z80/Z80.o` z oryginału nie skopiowano.
+
+| Plik i miejsce | Zmiana | Pochodzenie |
+|---|---|---|
+| `src/bus/gwenesis_bus.c`: `ROM_DATA` | Wskaźnik zamiast stałej tablicy `ROM_DATA[MAX_ROM_SIZE]`. | retro-go |
+| `src/bus/gwenesis_bus.c`: `load_cartridge()` | Przy zdefiniowanym `RETRO_GO` bufor ROM od frontendu jest używany na miejscu, bez kopiowania, co oszczędza do 4 MB PSRAM. Bez niego bufor jest kopiowany do obszaru z `realloc`, wyrównanego do 64 KB. Usunięto dawne `memset` obszaru ROM. | retro-go |
+| `src/bus/gwenesis_bus.c`: `load_cartridge()` | Rozplatanie (de-interleave) plików `.smd` z 512-bajtowym nagłówkiem. | retro-go |
+| `src/cpus/M68K/m68k.h` | `extern unsigned char *ROM_DATA;`, zgodnie ze wskaźnikiem powyżej. | retro-go |
+| `src/vdp/gwenesis_vdp_mem.c`: `VRAM` | Wskaźnik zamiast stałej tablicy 64 KB, więc VRAM przydziela frontend (`emu_init()` daje ją do SRAM, a awaryjnie do PSRAM). | retro-go |
+| `src/vdp/gwenesis_vdp_gfx.c` | `<stdint.h>` zamiast własnych `typedef` oraz `extern unsigned char *VRAM`. | retro-go |
+| `src/vdp/gwenesis_vdp_gfx.c`: `gwenesis_vdp_render_line()` | Zapisuje do bufora klatki 8-bitowe indeksy kolorów (numer w CRAM) zamiast RGB565. Paleta jest przeliczana raz na klatkę (`emu.c`, `CRAM565`). Usunięto kod dla konsol Game & Watch (`GNW_TARGET_*`) i skalowanie H32→H40 (`blit_4to5_line` jest zakomentowane). Gra 256-pikselowa jest rysowana na 256 pikseli szerokości i wyśrodkowana przez `display.c`. W trybie highlight/shadow zapisywany jest indeks warstwy bez rozjaśnienia ani przyciemnienia, więc tego efektu nie widać. | retro-go |
+| `src/sound/ym2612.c`: początek pliku | Makra `GW_EXT_RAM`, `GW_PROF_*` i `GW_YM_OFFLOAD`, aktywne przy `ESP_PLATFORM`. | zmiana własna |
+| `src/sound/ym2612.c`: `tl_tab`, `lfo_pm_table` | Oznaczone `GW_EXT_RAM` (`EXT_RAM_BSS_ATTR`), więc leżą w PSRAM, a SRAM zostaje dla Wi-Fi. Sama `tl_tab` to 26 KB. | zmiana własna |
+| `src/sound/ym2612.c`: `YM2612Update()` | Suma kanałów jest obcinana do zakresu int16 zamiast się zawijać, więc głośne fragmenty już nie trzeszczą. | zmiana własna |
+| `src/sound/ym2612.c`: `ym_reg_write()` | Zapis do rejestru bez synchronizacji czasu, wydzielony z `YM2612Write()` i wspólny dla obu trybów. Zniknęły tylko komentarze. | zmiana własna |
+| `src/sound/ym2612.c`: blok `#if GW_YM_OFFLOAD` | Nowe: `ym_offload_set_log()`, `ym_offload_log_count()`, `ym_offload_sync_timers()`, `ym_offload_render()` oraz wersje offload funkcji `ym2612_run()`, `YM2612Write()` i `YM2612Read()`. Rdzeń 1 zapisuje dziennik zapisów do rejestrów z numerem próbki i prowadzi własną kopię timerów A/B i statusu. Rdzeń 0 odtwarza dziennik na pełnym układzie. `ym_log_overflow` zgłasza przepełnienie dziennika. Oryginalne funkcje zostały w gałęzi `#else` (kompilacja na PC). | zmiana własna |
+| `src/sound/ym2612.h` | Deklaracje funkcji `ym_offload_*` i `ym_log_overflow`. | zmiana własna |
+| `src/sound/ym2612.c`, `ym2612.h` | Końce linii zmienione z CRLF na LF. | zmiana własna |
+| `CMakeLists.txt` (komponentu) | Przepisany pod czyste ESP-IDF (`idf_component_register`, bez komponentu `retro-go`). Definiuje `RETRO_GO=1` i ustawia `-O2 -w -std=gnu17`. | zmiana własna |
