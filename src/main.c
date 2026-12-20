@@ -17,6 +17,7 @@
 #include "settings.h"
 #include "log.h"
 #include "nvs_flash.h"
+#include "esp_system.h"
 #include "esp_heap_caps.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -61,7 +62,13 @@ void app_main(void)
 
     path[0] = 0;
     const bool storage_ok = storage_init();
-    if (storage_ok && settings.boot_mode == BOOT_LAST_GAME) {
+    // After a crash (panic or watchdog reset) the last game is not started again, so a game
+    // that crashes the console cannot cause a boot loop: this time the menu opens instead.
+    const esp_reset_reason_t rr = esp_reset_reason();
+    const bool crashed = rr == ESP_RST_PANIC || rr == ESP_RST_INT_WDT || rr == ESP_RST_TASK_WDT || rr == ESP_RST_WDT;
+    if (crashed && settings.boot_mode == BOOT_LAST_GAME)
+        LOGE("sys", "Poprzedni start zakończył się błędem (reset %d) - zamiast ostatniej gry otwieram menu", (int)rr);
+    if (storage_ok && settings.boot_mode == BOOT_LAST_GAME && !crashed) {
         // the last chosen game, or if it is missing, the first one in ROM_DIR
         // (the ROM is loaded into PSRAM, so it can be freed when the game changes)
         if (settings.last_rom[0])
@@ -79,7 +86,7 @@ void app_main(void)
 #endif
     // No game yet ("choose game" mode, or no game found): the emulator task starts
     // with the menu, which shows the game list (or how to upload a game) until one is chosen.
-    if (!rom && settings.boot_mode == BOOT_SELECT)
+    if (!rom && (settings.boot_mode == BOOT_SELECT || crashed))
         LOGF_SYS("Start: wybór gry w menu");
     else if (!rom)
         LOGF_SYS("Brak gry w %s - menu", ROM_DIR);

@@ -27,7 +27,7 @@ The developer documentation (modules, files and how they work together) is in **
 - **Sound:** 48 kHz stereo I2S with 16 volume levels (3.5 dB steps), a soft limiter and mute.
 - **Settings are remembered** in NVS: volume, brightness, frame skip, Wi-Fi, region, LCD test, language, mute and the last game.
 - **Power-on start** (`DEF_BOOT_MODE` in `board.h`, changeable in *Settings*):
-  - *last game* (default): the last played game starts right away, otherwise the first ROM in `/roms/md`.
+  - *last game* (default): the last played game starts right away, otherwise the first ROM in `/roms/md`. If the console restarted after a crash, the game list opens instead, so a game that crashes cannot lock the console in a restart loop.
   - *choose game*: the game list opens with the cursor on the last played game, so A starts it. Nothing is emulated until a game is chosen (on the console or on the 🎮 GAMES web page). B or MENU leads to a short menu with only *Choose game*, *Settings* and *Information*.
   - With no games at all the screen says how to upload one and shows the console's Wi-Fi address; the list opens by itself once a game is uploaded.
 - **Languages:** English and Polish for the on-screen menu and the web page. The default is set in `board.h`.
@@ -259,7 +259,7 @@ Opis programu dla programisty (moduły, pliki i jak współpracują) jest w **[S
 - **Dźwięk:** I2S 48 kHz stereo, 16 poziomów głośności (co 3,5 dB), miękki ogranicznik i wyciszenie.
 - **Ustawienia są zapamiętywane** w NVS: głośność, jasność, pomijanie klatek, Wi-Fi, region, test LCD, język, wyciszenie i ostatnia gra.
 - **Start konsoli** (`DEF_BOOT_MODE` w `board.h`, zmiana w *Ustawieniach*):
-  - *ostatnia gra* (domyślnie): od razu startuje ostatnio uruchomiona gra, a gdy jej nie ma, pierwsza z `/roms/md`.
+  - *ostatnia gra* (domyślnie): od razu startuje ostatnio uruchomiona gra, a gdy jej nie ma, pierwsza z `/roms/md`. Gdy konsola uruchomiła się ponownie po awarii, otwiera się lista gier, więc gra, która powoduje awarię, nie zablokuje konsoli w pętli restartów.
   - *wybór gry*: otwiera się lista gier z kursorem na ostatniej grze, więc A ją uruchamia. Nic nie jest emulowane, dopóki nie wybierzesz gry (na konsoli albo na stronie 🎮 GRY). B lub MENU prowadzi do krótkiego menu z samymi pozycjami *Wybierz grę*, *Ustawienia* i *Informacje*.
   - Gdy nie ma żadnej gry, ekran podpowiada, jak ją wgrać, i pokazuje adres Wi-Fi konsoli; po wgraniu gry lista otwiera się sama.
 - **Języki:** polski i angielski, w menu na ekranie i na stronie WWW. Domyślny ustawia się w `board.h`.

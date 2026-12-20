@@ -11,6 +11,15 @@ extern int vdp_68k_irq_ack(int int_level);
 /* ================================ INCLUDES ============================== */
 /* ======================================================================== */
 
+/* Esp32s3_Genesis: always use the full 68000 tables (65536 entries). The short tables end at
+ * opcode 0xEFBF, so an opcode 0xEFC0..0xFFFF (line F) read a function pointer past the end of
+ * m68ki_instruction_jump_table and the CPU jumped to a random address (Guru Meditation,
+ * PC 0x54545454). Defined here and not in CMakeLists.txt, so an existing build picks it up
+ * without a clean build. Costs about 20 KB of flash. */
+#ifndef TABLES_FULL
+#define TABLES_FULL 1
+#endif
+
 #ifndef BUILD_TABLES
   #ifndef TABLES_FULL
     #include "m68ki_cycles.h"
@@ -21,6 +30,20 @@ extern int vdp_68k_irq_ack(int int_level);
 
 #include "m68kconf.h"
 #include "m68kcpu.h"
+
+/* Esp32s3_Genesis: report the first few illegal, line-A and line-F opcodes on the console.
+ * A game that runs into one usually stops (black screen) in its exception handler, and
+ * without this log nothing shows why. */
+#include <stdio.h>
+static void m68k_log_trap(const char *what)
+{
+  static int count;
+  if (count < 8) {
+    count++;
+    printf("[m68k] %s: opcode %04X at %06X\n", what, REG_IR, (REG_PC - 2) & 0xffffff);
+  }
+}
+
 #include "m68kops.h"
 #include "gwenesis_savestate.h"
 

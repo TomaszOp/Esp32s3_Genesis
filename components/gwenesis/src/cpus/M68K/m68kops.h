@@ -127,6 +127,7 @@ INLINE void UseMulsCycles(sint16 src)
 
 static void m68k_op_1010(void)
 {
+  m68k_log_trap("line A");
   m68ki_exception_1010();
 }
 
@@ -134,6 +135,7 @@ static void m68k_op_1010(void)
 
 static void m68k_op_1111(void)
 {
+  m68k_log_trap("line F");
   m68ki_exception_1111();
 }
 #endif
@@ -9248,6 +9250,7 @@ static void m68k_op_ext_32(void)
 
 static void m68k_op_illegal(void)
 {
+  m68k_log_trap("illegal");
   m68ki_exception_illegal();
 }
 
