@@ -1,5 +1,6 @@
 /*
- * storage.c - SD card mounting and ROM loading (see storage.h).
+ * storage.c - mounting the game storage (SD card or LittleFS in flash, chosen by
+ * STORAGE in board.h) and ROM loading (see storage.h).
  */
 #include "storage.h"
 #include "board.h"
@@ -8,7 +9,7 @@
 #include "driver/sdspi_host.h"
 #include "driver/spi_master.h"
 #include "sdmmc_cmd.h"
-#include "esp_partition.h"
+#include "esp_littlefs.h"
 #include "esp_heap_caps.h"
 #include "log.h"
 #include <dirent.h>
@@ -19,6 +20,50 @@
 
 #define ROM_MAX_SIZE  (4 * 1024 * 1024)   // largest supported ROM (no mapper for bigger games)
 
+// Creates the save state folder (the menu writes there without checking)
+static void make_dirs(void)
+{
+    mkdir(STORAGE_MOUNT "/saves", 0777);
+    mkdir(SAVE_DIR, 0777);
+}
+
+#if STORAGE == STORAGE_FLASH
+// Games in the LittleFS partition FLASH_PART; the SD card is not touched at all.
+bool storage_init(void)
+{
+    esp_vfs_littlefs_conf_t conf = {
+        .base_path = FLASH_MOUNT,
+        .partition_label = FLASH_PART,
+        .format_if_mount_failed = true,   // never uploaded (erased) partition: create an empty file system
+        .grow_on_mount = true,            // image smaller than the partition: use the whole partition
+    };
+    esp_err_t err = esp_vfs_littlefs_register(&conf);
+    if (err != ESP_OK) {
+        LOGE("sd", "Flash (LittleFS, partycja %s): %s", FLASH_PART, esp_err_to_name(err));
+        if (err == ESP_ERR_NOT_FOUND)
+            LOGE("sd", "Brak partycji %s: wgraj program z nowym partitions.csv", FLASH_PART);
+        return false;
+    }
+    size_t total = 0, used = 0;
+    esp_littlefs_info(FLASH_PART, &total, &used);
+    LOGF_SD("Flash (LittleFS) zamontowany w %s: zajęte %u KB z %u KB", FLASH_MOUNT,
+            (unsigned)(used / 1024), (unsigned)(total / 1024));
+    mkdir(STORAGE_MOUNT "/roms", 0777);
+    mkdir(ROM_DIR, 0777);
+    make_dirs();
+    return true;
+}
+
+bool storage_space(unsigned long long *total, unsigned long long *free_b)
+{
+    size_t t = 0, u = 0;
+    if (esp_littlefs_info(FLASH_PART, &t, &u) != ESP_OK) return false;
+    *total = t;
+    *free_b = t - u;
+    return true;
+}
+
+#else
 bool storage_init(void)
 {
     // FAT mount options: never format automatically, up to 4 open files at once
@@ -88,10 +133,19 @@ bool storage_init(void)
     LOGF_SD("Karta SD zamontowana (%s)", mode);
     sdmmc_card_print_info(stdout, card);
     // the save state folder must exist before the menu writes to it
-    mkdir(SD_MOUNT "/saves", 0777);
-    mkdir(SD_SAVE_DIR, 0777);
+    make_dirs();
     return true;
 }
+
+bool storage_space(unsigned long long *total, unsigned long long *free_b)
+{
+    uint64_t t = 0, f = 0;
+    if (esp_vfs_fat_info(SD_MOUNT, &t, &f) != ESP_OK) return false;
+    *total = t;
+    *free_b = f;
+    return true;
+}
+#endif
 
 // True for Mega Drive ROM file extensions (.bin .md .gen .smd)
 static bool is_rom(const char *name)
@@ -103,16 +157,16 @@ static bool is_rom(const char *name)
 
 bool storage_find_first_rom(char *path, size_t path_len)
 {
-    DIR *dir = opendir(SD_ROM_DIR);
+    DIR *dir = opendir(ROM_DIR);
     if (!dir) {
-        LOGW("sd", "Brak katalogu %s", SD_ROM_DIR);
+        LOGW("sd", "Brak katalogu %s", ROM_DIR);
         return false;
     }
     struct dirent *e;
     bool found = false;
     while ((e = readdir(dir))) {
         if (e->d_type == DT_REG && is_rom(e->d_name)) {
-            snprintf(path, path_len, "%s/%s", SD_ROM_DIR, e->d_name);
+            snprintf(path, path_len, "%s/%s", ROM_DIR, e->d_name);
             found = true;
             break;
         }
@@ -153,27 +207,5 @@ void *storage_load_rom(const char *path, size_t *size)
     fclose(f);
     *size = len;
     LOGF_SD("Wczytano %s (%u KB)", path, (unsigned)(len / 1024));
-    return buf;
-}
-
-void *storage_load_rom_partition(size_t *size)
-{
-    const esp_partition_t *p = esp_partition_find_first(0x40, ESP_PARTITION_SUBTYPE_ANY, "romtest");
-    if (!p)
-        return NULL;
-    // Mega Drive header: the ROM end address is at 0x1A4 (big-endian)
-    uint8_t hdr[4];
-    if (esp_partition_read(p, 0x1A4, hdr, 4) != ESP_OK)
-        return NULL;
-    size_t len = ((hdr[0] << 24) | (hdr[1] << 16) | (hdr[2] << 8) | hdr[3]) + 1;
-    if (len < 0x200 || len > p->size || len > ROM_MAX_SIZE) {
-        LOGW("sd", "Partycja romtest pusta albo bez nagłówka");
-        return NULL;
-    }
-    void *buf = alloc_rom(len);
-    if (!buf || esp_partition_read(p, 0, buf, len) != ESP_OK)
-        return NULL;
-    *size = len;
-    LOGF_SD("Wczytano ROM z partycji romtest (%u KB)", (unsigned)(len / 1024));
     return buf;
 }

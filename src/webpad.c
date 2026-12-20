@@ -17,6 +17,7 @@
 #include "settings.h"
 #include "wifi.h"
 #include "emu.h"
+#include "storage.h"
 #include "esp_system.h"
 #include "esp_heap_caps.h"
 #include "esp_vfs_fat.h"
@@ -238,7 +239,7 @@ static bool is_rom_name(const char *n)
 }
 
 // File name from the ?name= parameter (no folders allowed) and its full path
-// in SD_ROM_DIR. false = bad name.
+// in ROM_DIR. false = bad name.
 static bool get_name(httpd_req_t *req, char *name, size_t len, char *path, size_t plen)
 {
     char q[400];
@@ -246,15 +247,16 @@ static bool get_name(httpd_req_t *req, char *name, size_t len, char *path, size_
     if (httpd_query_key_value(q, "name", name, len) != ESP_OK) return false;
     url_decode(name);
     if (!name[0] || name[0] == '.' || strchr(name, '/') || strchr(name, '\\') || strstr(name, "..")) return false;
-    snprintf(path, plen, "%s/%s", SD_ROM_DIR, name);
+    snprintf(path, plen, "%s/%s", ROM_DIR, name);
     return true;
 }
 
-// GET /api/roms - {"cur":running game, "entries":[{"n":name,"s":size}...], "total", "free"} (bytes)
+// GET /api/roms - {"cur":running game, "entries":[{"n":name,"s":size}...], "total", "free" (bytes),
+//                  "st":"sd"|"flash", "dir":"/roms/md"}
 static esp_err_t roms_get(httpd_req_t *req)
 {
-    DIR *d = opendir(SD_ROM_DIR);
-    if (!d) return send_err(req, "500 Internal Server Error", tr("Brak karty SD lub katalogu /roms/md", "No SD card or /roms/md folder"));
+    DIR *d = opendir(ROM_DIR);
+    if (!d) return send_err(req, "500 Internal Server Error", tr("Brak katalogu z grami " ROM_DIR, "No games folder " ROM_DIR));
     httpd_resp_set_type(req, "application/json; charset=utf-8");
     httpd_resp_set_hdr(req, "Cache-Control", "no-cache");
     const char *cur = strrchr(emu_game_path(), '/');
@@ -263,10 +265,10 @@ static esp_err_t roms_get(httpd_req_t *req)
     httpd_resp_sendstr_chunk(req, ",\"entries\":[");
     struct dirent *e;
     bool first = true;
-    char path[300], num[48];
+    char path[300], num[96];
     while ((e = readdir(d))) {
         if (e->d_name[0] == '.' || !is_rom_name(e->d_name)) continue;
-        snprintf(path, sizeof(path), "%s/%s", SD_ROM_DIR, e->d_name);
+        snprintf(path, sizeof(path), "%s/%s", ROM_DIR, e->d_name);
         struct stat st;
         if (stat(path, &st) != 0 || !S_ISREG(st.st_mode)) continue;
         httpd_resp_sendstr_chunk(req, first ? "{\"n\":" : ",{\"n\":");
@@ -276,10 +278,13 @@ static esp_err_t roms_get(httpd_req_t *req)
         httpd_resp_sendstr_chunk(req, num);
     }
     closedir(d);
-    // free space on the card
-    uint64_t total = 0, free_b = 0;
-    esp_vfs_fat_info(SD_MOUNT, &total, &free_b);
-    snprintf(num, sizeof(num), "],\"total\":%llu,\"free\":%llu}", (unsigned long long)total, (unsigned long long)free_b);
+    // free space on the card / in flash, and where the games are ("sd" or "flash")
+    unsigned long long total = 0, free_b = 0;
+    storage_space(&total, &free_b);
+    snprintf(num, sizeof(num), "],\"total\":%llu,\"free\":%llu,\"st\":", total, free_b);
+    httpd_resp_sendstr_chunk(req, num);
+    snprintf(num, sizeof(num), "\"%s\",\"dir\":\"%s\"}", STORAGE == STORAGE_FLASH ? "flash" : "sd",
+             ROM_DIR + strlen(STORAGE_MOUNT));
     httpd_resp_sendstr_chunk(req, num);
     return httpd_resp_send_chunk(req, NULL, 0);
 }
@@ -309,8 +314,9 @@ static esp_err_t delete_post(httpd_req_t *req)
     return httpd_resp_sendstr(req, "OK");
 }
 
-// POST /api/upload?name= - raw file body written to SD_ROM_DIR (max ROM_UPLOAD_MAX).
-// A partial file is deleted on error.
+// POST /api/upload?name= - raw file body written to ROM_DIR (max ROM_UPLOAD_MAX).
+// The data goes to "<name>.part" first and is renamed when complete, so a partial
+// file never shows up as a game; it is deleted on error.
 static esp_err_t upload_post(httpd_req_t *req)
 {
     char name[200], path[300];
@@ -318,13 +324,20 @@ static esp_err_t upload_post(httpd_req_t *req)
         return send_err(req, "400 Bad Request", tr("Dozwolone pliki: .bin .md .gen .smd", "Allowed files: .bin .md .gen .smd"));
     if (req->content_len == 0 || req->content_len > ROM_UPLOAD_MAX)
         return send_err(req, "400 Bad Request", tr("Plik jest pusty albo większy niż 4 MB", "File is empty or larger than 4 MB"));
-    mkdir(SD_MOUNT "/roms", 0777);
-    mkdir(SD_ROM_DIR, 0777);
-    FILE *f = fopen(path, "wb");
-    if (!f) return send_err(req, "500 Internal Server Error", tr("Nie mogę utworzyć pliku (karta SD?)", "Cannot create the file (SD card?)"));
+    unsigned long long total, free_b;
+    if (storage_space(&total, &free_b) && req->content_len + 16384 > free_b)
+        return send_err(req, "507 Insufficient Storage", tr("Za mało wolnego miejsca", "Not enough free space"));
+    mkdir(STORAGE_MOUNT "/roms", 0777);
+    mkdir(ROM_DIR, 0777);
+    char part[310];
+    snprintf(part, sizeof(part), "%s.part", path);
+    FILE *f = fopen(part, "wb");
+    if (!f) return send_err(req, "500 Internal Server Error",
+                            STORAGE == STORAGE_FLASH ? tr("Nie mogę utworzyć pliku we flash", "Cannot create the file in flash")
+                                                     : tr("Nie mogę utworzyć pliku (karta SD?)", "Cannot create the file (SD card?)"));
     const size_t BUF = 8192;
     char *buf = heap_caps_malloc(BUF, MALLOC_CAP_SPIRAM);
-    if (!buf) { fclose(f); unlink(path); return send_err(req, "500 Internal Server Error", "No memory"); }
+    if (!buf) { fclose(f); unlink(part); return send_err(req, "500 Internal Server Error", "No memory"); }
     size_t left = req->content_len;
     bool ok = true;
     int timeouts = 0;
@@ -336,8 +349,12 @@ static esp_err_t upload_post(httpd_req_t *req)
     }
     free(buf);
     if (fclose(f) != 0) ok = false;
+    if (ok) {
+        unlink(path);                          // replacing a file with the same name
+        if (rename(part, path) != 0) ok = false;
+    }
     if (!ok) {
-        unlink(path);
+        unlink(part);
         return send_err(req, "500 Internal Server Error", tr("Błąd wgrywania", "Upload error"));
     }
     LOGF_WEBPAD("Wgrano %s (%u KB)", path, (unsigned)(req->content_len / 1024));

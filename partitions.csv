@@ -1,5 +1,6 @@
-# Name,    Type, SubType, Offset,   Size
-nvs,       data, nvs,     0x9000,   0x6000
-phy_init,  data, phy,     0xf000,   0x1000
-factory,   app,  factory, 0x10000,  3M
-romtest,   data, 0x40,    0x310000, 4M
+# Name,    Type, SubType,  Offset,   Size
+# storage: LittleFS for games and save states with STORAGE_FLASH in board.h (data/ -> "pio run -t uploadfs")
+nvs,       data, nvs,      0x9000,   0x6000
+phy_init,  data, phy,      0xf000,   0x1000
+factory,   app,  factory,  0x10000,  3M
+storage,   data, littlefs, 0x310000, 0xCF0000

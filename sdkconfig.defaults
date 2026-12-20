@@ -53,3 +53,6 @@ CONFIG_LWIP_TCPIP_TASK_AFFINITY_CPU0=y
 
 # Kod i dane const (m.in. tablica skoków 68000) wykonywane z octal PSRAM zamiast quad flash
 CONFIG_SPIRAM_XIP_FROM_PSRAM=y
+
+# LittleFS we flash (gry bez karty SD): bufory w PSRAM
+CONFIG_LITTLEFS_MALLOC_STRATEGY_SPIRAM_PREFER=y

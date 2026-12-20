@@ -42,11 +42,11 @@ This file describes the program from a developer's point of view: the functional
 | Display | `display.c`, `display.h` | ILI9341 init, triple frame buffers, 8-bit → RGB565 conversion, queued SPI DMA, backlight PWM, `display_blit()` for the menu, LCD test |
 | Sound | `audio.c`, `audio.h` | I2S 48 kHz stereo, YM2612 + SN76489 mix, linear resampling, volume table (3.5 dB steps), soft limiter, mute, peak meter |
 | Input | `input.c`, `input.h` | 9 GPIO buttons with pull-ups; ORs in web pad 1, separate pad 2 |
-| Storage | `storage.c`, `storage.h` | SD card (SPI or SDMMC) mounted at `/sd`, ROM search, loading ROMs into PSRAM, the `romtest` partition |
+| Storage | `storage.c`, `storage.h` | Game storage chosen by `STORAGE` in `board.h`: SD card (SPI or SDMMC) at `/sd`, or LittleFS partition `storage` at `/flash`; ROM search, free space, loading ROMs into PSRAM |
 | Settings | `settings.c`, `settings.h` | `settings_t` in NVS namespace `genesis`: each key is read separately on top of `DEF_*` defaults |
 | On-screen menu | `menu.c`, `menu.h`, `menu_font.h` | 40×20 text menu: game list, save/load state, reset, settings, information; auto-repeat keys |
 | Languages | `lang.h`, `lang.c`, `lang_pl.json`, `lang_en.json` | `T(L_ID)` strings for the menu (PL/EN table) and JSON dictionaries for the web page |
-| Wi-Fi | `wifi.c`, `wifi.h` | Access point or router mode with a 15 s fallback to AP; configuration in NVS (or `/sd/wifi.txt`) |
+| Wi-Fi | `wifi.c`, `wifi.h` | Access point or router mode with a 15 s fallback to AP; configuration in NVS (or `wifi.txt` in the storage root) |
 | Web server | `webpad.c`, `webpad.h`, `webpad.html` | HTTP + WebSocket: pads, game list, Wi-Fi page, `/lang.js`, REST API for ROMs and Wi-Fi |
 | Logs | `log.h` | `LOGF_<GROUP>()` macros switched by `#define LOG_<GROUP>` in `board.h`; `LOGE`/`LOGW` under `LOG_ERRORS` |
 | Emulator core | `components/gwenesis/` | Gwenesis: 68000, Z80, VDP, YM2612, SN76489, bus, I/O, save state |
@@ -58,10 +58,13 @@ This file describes the program from a developer's point of view: the functional
 ### Project root
 | File | Purpose |
 |---|---|
-| `platformio.ini` | PlatformIO environment `esp32s3_genesis`: ESP-IDF, 16 MB QIO flash, partitions, embedded web files, monitor 115200 |
+| `platformio.ini` | PlatformIO environment `esp32s3_genesis`: ESP-IDF, 16 MB QIO flash, partitions, LittleFS file system, embedded web files, monitor 115200 |
 | `CMakeLists.txt` | ESP-IDF project file |
 | `sdkconfig.defaults` | Octal PSRAM 80 MHz, PSRAM XIP, 240 MHz CPU, 64 KB data cache, 1 kHz FreeRTOS tick, Wi-Fi/LwIP in PSRAM with fewer buffers, Wi-Fi/LwIP pinned to core 0, WebSocket support, long FAT file names |
-| `partitions.csv` | `nvs` 24 KB, `phy_init`, `factory` app 3 MB, `romtest` 4 MB (ROM without an SD card) |
+| `partitions.csv` | `nvs` 24 KB, `phy_init`, `factory` app 3 MB, `storage` LittleFS about 13 MB (games with `STORAGE_FLASH`) |
+| `scripts/littlefs_image.py` | PlatformIO extra script: builds the `uploadfs` image from `data/` with littlefs-python (long file names) |
+| `data/roms/md/` | Games written to flash by `pio run -t uploadfs` |
+| `components/esp_littlefs/` | LittleFS for ESP-IDF (joltwallet/esp_littlefs 1.23.4, only the files needed to build) |
 | `README.md` | User documentation |
 | `SOURCE.md` | This file |
 | `docs/` | Screenshots used in README (menu rendered from `menu.c`, web pages in a phone-sized browser) |
@@ -70,7 +73,7 @@ This file describes the program from a developer's point of view: the functional
 | File | Purpose |
 |---|---|
 | `board.h` | Hardware and build-time configuration. Sections: LCD, SD (SPI/SDMMC), I2S, buttons, Wi-Fi, **defaults** (`DEF_VOLUME`, `DEF_BRIGHTNESS`, `DEF_FRAMESKIP`, `DEF_WIFI`, `DEF_REGION`, `DEF_LCD_TEST`, `DEF_MUTE`, `DEF_LANG`), **logs** (`LOG_SYS`, `LOG_SETTINGS`, `LOG_SD`, `LOG_EMU`, `LOG_SOUND`, `LOG_LCD`, `LOG_INPUT`, `LOG_MENU`, `LOG_WIFI`, `LOG_WEBPAD`, `LOG_STAT`, `LOG_INTERVAL_MS`, `LOG_ERRORS`), cores and priorities |
-| `main.c` | `app_main()`: start-up order, emergency Wi-Fi on (MENU held), LCD test, choosing the game (last game → first on the card → `romtest`), `halt()` with a message |
+| `main.c` | `app_main()`: start-up order, emergency Wi-Fi on (MENU held), LCD test, choosing the game (last game → first in `/roms/md`; without a game only the web page runs until one is uploaded), `halt()` with a message |
 | `emu.c` | Frontend symbols required by Gwenesis; save state I/O (`saveGwenesisState*`); `emu_init()` (VRAM in SRAM if possible); YM2612 task and audio slots; volume keys and delayed NVS save; region (`apply_region`); `emu_load_game()`, `emu_reset()`, `emu_request_game()`; main loop `emu_task()` with frame skipping and `[stat]` logs |
 | `emu.h` | Emulator API for `main.c`, the menu and the web server |
 | `display.c` | ILI9341 init sequence, MADCTL rotation, `display_acquire()` / `display_submit()` (triple buffer), `send_frame()` with 3 DMA strips, `black_screen()` when the picture size changes, `display_blit()` (blocking, for the menu), backlight LEDC PWM, `display_test()` |
@@ -79,7 +82,7 @@ This file describes the program from a developer's point of view: the functional
 | `audio.h` | Sample rates (53267 Hz emulated, 48000 Hz output), buffer length, volume/mute API |
 | `input.c` | GPIO configuration, `input_read()` = buttons OR web pad 1, `input_read_p2()` = web pad 2 |
 | `input.h` | Button bits `BTN_UP … BTN_START` (Gwenesis order), `BTN_MENU`, `BTN_MUTE` |
-| `storage.c` | SD mount over SPI3 or SDMMC with diagnostics, `storage_find_first_rom()`, `storage_load_rom()` (PSRAM, padded to 64 KB), `storage_load_rom_partition()` |
+| `storage.c` | SD mount over SPI3 or SDMMC with diagnostics, or LittleFS mount (formats an empty partition), `storage_space()`, `storage_find_first_rom()`, `storage_load_rom()` (PSRAM, padded to 64 KB) |
 | `storage.h` | Storage API |
 | `settings.c` | `settings_defaults()`, `settings_load()` (per-key on top of defaults), `settings_save()` |
 | `settings.h` | `settings_t`: volume, brightness, frameskip, wifi, region, lcd_test, mute, lang, last_rom |
@@ -106,7 +109,7 @@ This file describes the program from a developer's point of view: the functional
 | `/api/roms` | GET | JSON: running game, list `{n, s}`, card size and free space |
 | `/api/run?name=` | POST | asks the emulator task to load the game (`emu_request_game`) |
 | `/api/delete?name=` | POST | deletes a ROM (not the running one) |
-| `/api/upload?name=` | POST | streams the request body to `/sd/roms/md/<name>` (max 4 MB) |
+| `/api/upload?name=` | POST | streams the request body to `<name>.part` in `/roms/md` and renames it when complete (max 4 MB, checks free space) |
 | `/api/wifi` | GET / POST | reads / saves the Wi-Fi configuration (form fields `mode ssid pass`) |
 | `/api/restart` | POST | saves settings and restarts the device |
 
@@ -187,11 +190,11 @@ Ten plik opisuje program od strony programisty: moduły funkcjonalne, które zad
 | Ekran | `display.c`, `display.h` | Inicjalizacja ILI9341, potrójne bufory klatek, konwersja 8-bit → RGB565, kolejkowane SPI DMA, podświetlenie PWM, `display_blit()` dla menu, test LCD |
 | Dźwięk | `audio.c`, `audio.h` | I2S 48 kHz stereo, miks YM2612 + SN76489, resampling liniowy, tablica głośności (co 3,5 dB), miękki ogranicznik, wyciszenie, pomiar szczytów |
 | Wejście | `input.c`, `input.h` | 9 przycisków GPIO z podciąganiem; dokłada pad 1 ze strony WWW, osobno pad 2 |
-| Pamięć masowa | `storage.c`, `storage.h` | Karta SD (SPI albo SDMMC) w `/sd`, szukanie ROM-ów, wczytywanie do PSRAM, partycja `romtest` |
+| Pamięć masowa | `storage.c`, `storage.h` | Miejsce na gry wybierane przez `STORAGE` w `board.h`: karta SD (SPI albo SDMMC) w `/sd` albo partycja LittleFS `storage` w `/flash`; szukanie ROM-ów, wolne miejsce, wczytywanie do PSRAM |
 | Ustawienia | `settings.c`, `settings.h` | `settings_t` w NVS (przestrzeń `genesis`): każdy klucz czytany osobno na wartości domyślne `DEF_*` |
 | Menu na ekranie | `menu.c`, `menu.h`, `menu_font.h` | Menu tekstowe 40×20: lista gier, zapis/odczyt stanu, reset, ustawienia, informacje; powtarzanie klawiszy |
 | Języki | `lang.h`, `lang.c`, `lang_pl.json`, `lang_en.json` | Napisy `T(L_ID)` dla menu (tablica PL/EN) i słowniki JSON dla strony WWW |
-| Wi-Fi | `wifi.c`, `wifi.h` | Tryb własnej sieci albo routera z powrotem do własnej sieci po 15 s; konfiguracja w NVS (albo `/sd/wifi.txt`) |
+| Wi-Fi | `wifi.c`, `wifi.h` | Tryb własnej sieci albo routera z powrotem do własnej sieci po 15 s; konfiguracja w NVS (albo `wifi.txt` w głównym katalogu pamięci) |
 | Serwer WWW | `webpad.c`, `webpad.h`, `webpad.html` | HTTP + WebSocket: pady, lista gier, strona Wi-Fi, `/lang.js`, API dla ROM-ów i Wi-Fi |
 | Logi | `log.h` | Makra `LOGF_<GRUPA>()` włączane przez `#define LOG_<GRUPA>` w `board.h`; `LOGE`/`LOGW` zależne od `LOG_ERRORS` |
 | Rdzeń emulatora | `components/gwenesis/` | Gwenesis: 68000, Z80, VDP, YM2612, SN76489, magistrala, wejście/wyjście, zapis stanu |
@@ -203,10 +206,13 @@ Ten plik opisuje program od strony programisty: moduły funkcjonalne, które zad
 ### Katalog główny
 | Plik | Do czego służy |
 |---|---|
-| `platformio.ini` | Środowisko PlatformIO `esp32s3_genesis`: ESP-IDF, flash 16 MB QIO, partycje, wbudowane pliki strony, monitor 115200 |
+| `platformio.ini` | Środowisko PlatformIO `esp32s3_genesis`: ESP-IDF, flash 16 MB QIO, partycje, system plików LittleFS, wbudowane pliki strony, monitor 115200 |
 | `CMakeLists.txt` | Plik projektu ESP-IDF |
 | `sdkconfig.defaults` | PSRAM octal 80 MHz, XIP z PSRAM, CPU 240 MHz, cache danych 64 KB, tick FreeRTOS 1 kHz, Wi-Fi/LwIP w PSRAM z mniejszą liczbą buforów, Wi-Fi/LwIP na rdzeniu 0, WebSocket, długie nazwy plików FAT |
-| `partitions.csv` | `nvs` 24 KB, `phy_init`, program `factory` 3 MB, `romtest` 4 MB (ROM bez karty SD) |
+| `partitions.csv` | `nvs` 24 KB, `phy_init`, program `factory` 3 MB, `storage` LittleFS około 13 MB (gry przy `STORAGE_FLASH`) |
+| `scripts/littlefs_image.py` | Skrypt PlatformIO: buduje obraz `uploadfs` z `data/` przez littlefs-python (długie nazwy plików) |
+| `data/roms/md/` | Gry wgrywane do flash poleceniem `pio run -t uploadfs` |
+| `components/esp_littlefs/` | LittleFS dla ESP-IDF (joltwallet/esp_littlefs 1.23.4, tylko pliki potrzebne do kompilacji) |
 | `README.md` | Dokumentacja dla użytkownika |
 | `SOURCE.md` | Ten plik |
 | `docs/` | Zrzuty ekranu do README (menu wygenerowane z `menu.c`, strony WWW w przeglądarce wielkości telefonu) |
@@ -215,7 +221,7 @@ Ten plik opisuje program od strony programisty: moduły funkcjonalne, które zad
 | Plik | Do czego służy |
 |---|---|
 | `board.h` | Konfiguracja sprzętu i kompilacji. Sekcje: LCD, SD (SPI/SDMMC), I2S, przyciski, Wi-Fi, **wartości domyślne** (`DEF_VOLUME`, `DEF_BRIGHTNESS`, `DEF_FRAMESKIP`, `DEF_WIFI`, `DEF_REGION`, `DEF_LCD_TEST`, `DEF_MUTE`, `DEF_LANG`), **logi** (`LOG_SYS`, `LOG_SETTINGS`, `LOG_SD`, `LOG_EMU`, `LOG_SOUND`, `LOG_LCD`, `LOG_INPUT`, `LOG_MENU`, `LOG_WIFI`, `LOG_WEBPAD`, `LOG_STAT`, `LOG_INTERVAL_MS`, `LOG_ERRORS`), rdzenie i priorytety |
-| `main.c` | `app_main()`: kolejność startu, awaryjne włączenie Wi-Fi (MENU przy starcie), test LCD, wybór gry (ostatnia → pierwsza z karty → `romtest`), `halt()` z komunikatem |
+| `main.c` | `app_main()`: kolejność startu, awaryjne włączenie Wi-Fi (MENU przy starcie), test LCD, wybór gry (ostatnia → pierwsza z `/roms/md`; bez gry działa tylko strona WWW, aż gra zostanie wgrana), `halt()` z komunikatem |
 | `emu.c` | Symbole wymagane przez Gwenesis; zapis stanu do pliku (`saveGwenesisState*`); `emu_init()` (VRAM w SRAM, jeśli się da); zadanie YM2612 i sloty audio; klawisze głośności i opóźniony zapis do NVS; region (`apply_region`); `emu_load_game()`, `emu_reset()`, `emu_request_game()`; główna pętla `emu_task()` z pomijaniem klatek i logami `[stat]` |
 | `emu.h` | API emulatora dla `main.c`, menu i serwera WWW |
 | `display.c` | Sekwencja startowa ILI9341, obrót MADCTL, `display_acquire()` / `display_submit()` (potrójny bufor), `send_frame()` z 3 paskami DMA, `black_screen()` przy zmianie rozmiaru obrazu, `display_blit()` (blokujące, dla menu), PWM podświetlenia (LEDC), `display_test()` |
@@ -224,7 +230,7 @@ Ten plik opisuje program od strony programisty: moduły funkcjonalne, które zad
 | `audio.h` | Częstotliwości (53267 Hz emulacja, 48000 Hz wyjście), długość bufora, API głośności i wyciszenia |
 | `input.c` | Konfiguracja GPIO, `input_read()` = przyciski OR pad 1 z WWW, `input_read_p2()` = pad 2 z WWW |
 | `input.h` | Bity przycisków `BTN_UP … BTN_START` (kolejność Gwenesis), `BTN_MENU`, `BTN_MUTE` |
-| `storage.c` | Montowanie SD przez SPI3 albo SDMMC z diagnostyką, `storage_find_first_rom()`, `storage_load_rom()` (PSRAM, dopełnione do 64 KB), `storage_load_rom_partition()` |
+| `storage.c` | Montowanie SD przez SPI3 albo SDMMC z diagnostyką albo montowanie LittleFS (formatuje pustą partycję), `storage_space()`, `storage_find_first_rom()`, `storage_load_rom()` (PSRAM, dopełnione do 64 KB) |
 | `storage.h` | API pamięci masowej |
 | `settings.c` | `settings_defaults()`, `settings_load()` (każdy klucz osobno na wartości domyślne), `settings_save()` |
 | `settings.h` | `settings_t`: volume, brightness, frameskip, wifi, region, lcd_test, mute, lang, last_rom |
@@ -251,7 +257,7 @@ Ten plik opisuje program od strony programisty: moduły funkcjonalne, które zad
 | `/api/roms` | GET | JSON: uruchomiona gra, lista `{n, s}`, rozmiar karty i wolne miejsce |
 | `/api/run?name=` | POST | prosi zadanie emulatora o wczytanie gry (`emu_request_game`) |
 | `/api/delete?name=` | POST | usuwa ROM (oprócz uruchomionego) |
-| `/api/upload?name=` | POST | zapisuje treść żądania do `/sd/roms/md/<nazwa>` (maks. 4 MB) |
+| `/api/upload?name=` | POST | zapisuje treść żądania do `<nazwa>.part` w `/roms/md` i po końcu zmienia nazwę (maks. 4 MB, sprawdza wolne miejsce) |
 | `/api/wifi` | GET / POST | odczyt / zapis konfiguracji Wi-Fi (pola formularza `mode ssid pass`) |
 | `/api/restart` | POST | zapisuje ustawienia i restartuje urządzenie |
 

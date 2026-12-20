@@ -5,7 +5,7 @@
  *   mode "ap"  - the ESP32 creates its own network; pad page at http://192.168.4.1
  *   mode "sta" - connects to a router; if that fails within WIFI_STA_TIMEOUT_MS it
  *                creates its own network, so the page can always be reached
- * Without an NVS entry: /sd/wifi.txt (line 1: SSID, line 2: password) means "sta";
+ * Without an NVS entry: wifi.txt in /sd or /flash (line 1: SSID, line 2: password) means "sta";
  * without the file, "ap" with WIFI_AP_SSID / WIFI_AP_PASS from board.h.
  */
 #pragma once

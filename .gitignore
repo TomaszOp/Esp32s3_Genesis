@@ -4,5 +4,4 @@ sdkconfig
 sdkconfig.*
 !sdkconfig.defaults
 .vscode/
-roms/bios
-roms/games
+

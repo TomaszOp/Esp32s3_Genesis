@@ -38,15 +38,16 @@ enum { LANG_PL = 0, LANG_EN = 1, LANG_COUNT };
     X(L_SAVE_TITLE,    "Zapis stanu",                  "Save state") \
     X(L_SAVING,        "Zapisuję...",                  "Saving...") \
     X(L_SAVED_SLOT,    "Zapisano stan w slocie %d",    "State saved in slot %d") \
-    X(L_SAVE_ERR,      "Błąd zapisu (karta SD?)",      "Save error (SD card?)") \
+    X(L_SAVE_ERR,      "Błąd zapisu stanu",            "State save error") \
     X(L_SLOT_IS_EMPTY, "Slot %d jest pusty",           "Slot %d is empty") \
     X(L_LOAD_TITLE,    "Odczyt stanu",                 "Load state") \
     X(L_LOADING,       "Wczytuję...",                  "Loading...") \
     X(L_LOAD_ERR,      "Błąd odczytu stanu",           "State load error") \
     /* ---- game list ---- */ \
-    X(L_NO_SD,         "Brak karty SD lub katalogu %s", "No SD card or folder %s") \
+    X(L_NO_SD,         "Brak katalogu %s",             "No folder %s") \
     X(L_NO_GAMES,      "Brak gier w %s",               "No games in %s") \
     X(L_GAMES_TITLE,   "Gry na karcie SD (%d)",        "Games on SD card (%d)") \
+    X(L_GAMES_FLASH,   "Gry we flash (%d)",            "Games in flash (%d)") \
     X(L_GAMES_HELP,    " ▲▼ wybór ◀▶ strona A/START graj  B wróć", " ▲▼ select ◀▶ page  A/START play  B back") \
     X(L_GAME_LOADING,  "Wczytywanie gry",              "Loading game") \
     X(L_GAME_ERR,      "Nie udało się wczytać gry (za duża?)", "Could not load the game (too big?)") \
@@ -76,7 +77,7 @@ enum { LANG_PL = 0, LANG_EN = 1, LANG_COUNT };
     X(L_I_TITLE,       "Informacje",                   "Information") \
     X(L_I_HELP,        " B wróć  MENU gra",            " B back  MENU game") \
     X(L_I_GAME,        "Gra:   %s",                    "Game:  %s") \
-    X(L_I_FLASH,       "(z partycji flash)",           "(from flash partition)") \
+    X(L_I_FLASH,       "(brak)",                       "(none)") \
     X(L_I_EMU,         "Emulacja: %.1f kl/s",          "Emulation: %.1f fps") \
     X(L_I_SRAM,        "SRAM wolny: %u KB",            "SRAM free: %u KB") \
     X(L_I_PSRAM,       "PSRAM wolny: %u KB",           "PSRAM free: %u KB") \

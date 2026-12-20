@@ -2,7 +2,7 @@
 // menu.c - emulator menu drawn on the LCD with the 8x12 font (40 columns x 20 rows).
 // Controls: up/down - select, left/right - change a value / list page,
 // A or START - OK, B - back, MENU - return to the game.
-// Screens: main menu, game list (SD card), settings, info.
+// Screens: main menu, game list (ROM_DIR on the SD card or in flash), settings, info.
 // The menu draws into a normal emulator frame buffer (8-bit colour indices,
 // palette built from colors[]) and sends it through display_submit().
 #include "menu.h"
@@ -236,7 +236,7 @@ static const char *base_name(const char *path)
     return b ? b + 1 : path;
 }
 
-// Name of the current game without extension ("romtest" for the built-in ROM);
+// Name of the current game without extension ("romtest" if there is no path);
 // used for the save-state file names.
 static void game_id(char *out, size_t len)
 {
@@ -246,12 +246,12 @@ static void game_id(char *out, size_t len)
     if (!out[0]) snprintf(out, len, "romtest");
 }
 
-// Path of the save-state file of the current game: SD_SAVE_DIR/<game>_<slot>.sav
+// Path of the save-state file of the current game: SAVE_DIR/<game>_<slot>.sav
 static void state_path(int slot, char *out, size_t len)
 {
     char id[128];
     game_id(id, sizeof(id));
-    snprintf(out, len, "%s/%s_%d.sav", SD_SAVE_DIR, id, slot);
+    snprintf(out, len, "%s/%s_%d.sav", SAVE_DIR, id, slot);
 }
 
 // true if the file exists
@@ -261,11 +261,11 @@ static bool file_exists(const char *p)
     return stat(p, &st) == 0;
 }
 
-// Creates SD_SAVE_DIR with all its parent folders.
+// Creates SAVE_DIR with all its parent folders.
 static void make_save_dir(void)
 {
     char p[64];
-    snprintf(p, sizeof(p), "%s", SD_SAVE_DIR);
+    snprintf(p, sizeof(p), "%s", SAVE_DIR);
     for (char *s = p + 1; *s; s++)
         if (*s == '/') { *s = 0; mkdir(p, 0777); *s = '/'; }
     mkdir(p, 0777);
@@ -295,13 +295,13 @@ static bool is_rom(const char *n)
     return e && (!strcasecmp(e, ".bin") || !strcasecmp(e, ".md") || !strcasecmp(e, ".gen") || !strcasecmp(e, ".smd"));
 }
 
-// Game list from SD_ROM_DIR, sorted, in pages. OK loads the game.
+// Game list from ROM_DIR, sorted, in pages. OK loads the game.
 // true = a new game was loaded
 static bool games_screen(void)
 {
-    DIR *d = opendir(SD_ROM_DIR);
+    DIR *d = opendir(ROM_DIR);
     if (!d) {
-        set_status(C_ERR, T(L_NO_SD), SD_ROM_DIR + strlen(SD_MOUNT));
+        set_status(C_ERR, T(L_NO_SD), ROM_DIR + strlen(STORAGE_MOUNT));
         return false;
     }
     char (*names)[NAME_LEN] = heap_caps_malloc(MAX_GAMES * NAME_LEN, MALLOC_CAP_SPIRAM);
@@ -314,7 +314,7 @@ static bool games_screen(void)
     closedir(d);
     if (!n) {
         free(names);
-        set_status(C_ERR, T(L_NO_GAMES), SD_ROM_DIR + strlen(SD_MOUNT));
+        set_status(C_ERR, T(L_NO_GAMES), ROM_DIR + strlen(STORAGE_MOUNT));
         return false;
     }
     qsort(names, n, NAME_LEN, cmp_names);
@@ -334,7 +334,7 @@ static bool games_screen(void)
 
     bool loaded = false;
     char title[COLS + 1];
-    snprintf(title, sizeof(title), T(L_GAMES_TITLE), n);
+    snprintf(title, sizeof(title), T(STORAGE == STORAGE_FLASH ? L_GAMES_FLASH : L_GAMES_TITLE), n);
     for (;;) {
         draw_list(title, T(L_GAMES_HELP), labels, NULL, n, sel, top);
         const int k = get_key(1000);
@@ -345,7 +345,7 @@ static bool games_screen(void)
         else if (k == K_BACK || k == K_MENU) break;
         else if (k == K_OK) {
             char path[300];
-            snprintf(path, sizeof(path), "%s/%s", SD_ROM_DIR, names[sel]);
+            snprintf(path, sizeof(path), "%s/%s", ROM_DIR, names[sel]);
             message_screen(T(L_GAME_LOADING), names[sel]);
             if (emu_load_game(path)) { loaded = true; break; }
             set_status(C_ERR, "%s", T(L_GAME_ERR));

@@ -34,6 +34,21 @@
 #define LCD_MADCTL      0x28  // MV|BGR
 #endif
 
+// --- Gdzie są gry i zapisy / EN: where games and save states are kept ---
+// STORAGE_SD:    karta SD (/sd/roms/md, /sd/saves/md).
+// STORAGE_FLASH: partycja "storage" (LittleFS) we flash, bez karty SD (karta nie jest
+//                w ogóle inicjowana). Te same katalogi: /flash/roms/md, /flash/saves/md.
+//                Gry wgrywa się ze strony WWW albo z katalogu data/roms/md poleceniem
+//                "pio run -t uploadfs" (UWAGA: uploadfs kasuje całą partycję, także zapisy).
+// EN: STORAGE_SD:    SD card (/sd/roms/md, /sd/saves/md).
+//     STORAGE_FLASH: the "storage" partition (LittleFS) in flash, no SD card (the card is
+//                    not initialised at all). Same folders: /flash/roms/md, /flash/saves/md.
+//                    Games are uploaded from the web page or from data/roms/md with
+//                    "pio run -t uploadfs" (NOTE: uploadfs erases the whole partition, saves too).
+#define STORAGE_SD      1
+#define STORAGE_FLASH   2
+#define STORAGE         STORAGE_SD    // STORAGE_SD albo STORAGE_FLASH / EN: STORAGE_SD or STORAGE_FLASH
+
 // --- Karta SD / EN: SD card ---
 // SD_USE_SPI 1: zwykły moduł czytnika z pinami CS/SCK/MOSI/MISO (magistrala SPI3, osobna od LCD).
 // SD_USE_SPI 0: gołe gniazdo microSD na kontrolerze SDMMC (szybsze).
@@ -64,9 +79,17 @@
 #define SD_PIN_D3       GPIO_NUM_3
 #define SD_FREQ_KHZ     20000
 #endif
-#define SD_MOUNT        "/sd"                  // punkt montowania / EN: mount point
-#define SD_ROM_DIR      SD_MOUNT "/roms/md"    // gry / EN: games
-#define SD_SAVE_DIR     SD_MOUNT "/saves/md"   // zapisy stanu / EN: save states
+#define SD_MOUNT        "/sd"                  // punkt montowania karty / EN: SD card mount point
+#define FLASH_PART      "storage"              // partycja LittleFS z partitions.csv / EN: LittleFS partition label
+#define FLASH_MOUNT     "/flash"               // punkt montowania flash / EN: flash mount point
+
+#if STORAGE == STORAGE_FLASH
+#define STORAGE_MOUNT   FLASH_MOUNT
+#else
+#define STORAGE_MOUNT   SD_MOUNT
+#endif
+#define ROM_DIR         STORAGE_MOUNT "/roms/md"    // gry / EN: games
+#define SAVE_DIR        STORAGE_MOUNT "/saves/md"   // zapisy stanu / EN: save states
 #define ROM_UPLOAD_MAX  (4 * 1024 * 1024)   // największy ROM wgrywany ze strony WWW / EN: largest ROM accepted by the web upload
 
 // --- I2S -> MAX98357A --- (jak w emulatorze C64; na GPIO15/16/17 dźwięk był zniekształcony)

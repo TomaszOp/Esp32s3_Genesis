@@ -12,7 +12,7 @@
  * starts the YM2612 task and resets the emulation.
  * @param rom          ROM image (byte-swapped in place by Gwenesis)
  * @param rom_size     ROM size in bytes
- * @param path         file path of the ROM ("" when it came from the romtest partition)
+ * @param path         file path of the ROM ("" if unknown)
  * @param rom_on_heap  true if `rom` was allocated with heap_caps_malloc and may be freed later
  * @return false when there is not enough memory
  */
@@ -35,7 +35,7 @@ bool emu_load_game(const char *path);
 /** True when a game is loaded. */
 bool emu_has_game(void);
 
-/** Path of the loaded game file ("" for the romtest partition). */
+/** Path of the loaded game file ("" if none). */
 const char *emu_game_path(void);
 
 /** Size of the loaded ROM in bytes. */

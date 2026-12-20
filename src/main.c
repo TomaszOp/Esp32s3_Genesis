@@ -20,6 +20,7 @@
 #include "esp_heap_caps.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "esp_system.h"
 
 
 // Fatal error: log the reason and stop here (the device needs a fix and a restart).
@@ -60,8 +61,10 @@ void app_main(void)
     char path[300];
 
     path[0] = 0;
-    if (storage_init()) {
-        // the last chosen game, or if it is missing, the first one in /roms/md
+    const bool storage_ok = storage_init();
+    if (storage_ok) {
+        // the last chosen game, or if it is missing, the first one in ROM_DIR
+        // (the ROM is loaded into PSRAM, so it can be freed when the game changes)
         if (settings.last_rom[0])
             rom = storage_load_rom(settings.last_rom, &rom_size);
         if (rom)
@@ -69,13 +72,25 @@ void app_main(void)
         else if (storage_find_first_rom(path, sizeof(path)))
             rom = storage_load_rom(path, &rom_size);
     }
+    if (!rom && !storage_ok)
+#if STORAGE == STORAGE_FLASH
+        halt("Brak partycji flash z grami (" FLASH_PART "): wgraj program z nowym partitions.csv");
+#else
+        halt("Brak karty SD: włóż kartę z grami w /roms/md");
+#endif
     if (!rom) {
-        rom = storage_load_rom_partition(&rom_size);   // game written to flash (no SD card)
-        // (also in PSRAM via heap_caps_malloc, so it can be freed when the game changes)
-        path[0] = 0;
+        // Storage works but has no game: start only the web page, so a game can be
+        // uploaded from the phone, and restart as soon as one is there.
+        LOGE("sys", "Brak gry w %s: wgraj ją ze strony WWW (GRY)%s", ROM_DIR,
+             STORAGE == STORAGE_FLASH ? " albo poleceniem pio run -t uploadfs (data/roms/md)" : "");
+        if (settings.wifi && wifi_start())
+            webpad_start();
+        while (!storage_find_first_rom(path, sizeof(path)))
+            vTaskDelay(pdMS_TO_TICKS(1000));
+        LOGF_SYS("Jest gra %s - restart", path);
+        vTaskDelay(pdMS_TO_TICKS(1000));   // the upload request gets its answer
+        esp_restart();
     }
-    if (!rom)
-        halt("Brak gry: włóż kartę SD z plikiem w /roms/md albo wgraj ROM do partycji romtest");
 
     // Emulator first (VRAM and its stack in SRAM), Wi-Fi afterwards with what is left
     if (!emu_init(rom, rom_size, path, true))

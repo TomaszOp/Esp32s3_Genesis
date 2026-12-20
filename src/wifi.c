@@ -39,11 +39,11 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     }
 }
 
-// Legacy configuration: /sd/wifi.txt with the SSID on line 1 and the password on line 2.
+// Legacy configuration: wifi.txt in STORAGE_MOUNT (/sd or /flash) with the SSID on line 1 and the password on line 2.
 // Returns true when a network name was read.
 static bool read_txt(wifi_cfg_t *c)
 {
-    FILE *f = fopen(SD_MOUNT "/wifi.txt", "r");
+    FILE *f = fopen(STORAGE_MOUNT "/wifi.txt", "r");
     if (!f) return false;
     bool ok = fgets(c->ssid, sizeof(c->ssid), f) != NULL;
     if (!fgets(c->pass, sizeof(c->pass), f)) c->pass[0] = 0;
@@ -56,7 +56,7 @@ static bool read_txt(wifi_cfg_t *c)
 void wifi_get_cfg(wifi_cfg_t *c)
 {
     // defaults: own network from board.h; then NVS ("wmode" present = saved on the web page),
-    // otherwise the legacy /sd/wifi.txt
+    // otherwise the legacy wifi.txt (STORAGE_MOUNT)
     memset(c, 0, sizeof(*c));
     snprintf(c->ap_ssid, sizeof(c->ap_ssid), "%s", WIFI_AP_SSID);
     snprintf(c->ap_pass, sizeof(c->ap_pass), "%s", WIFI_AP_PASS);

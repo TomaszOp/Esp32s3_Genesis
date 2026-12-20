@@ -311,7 +311,7 @@ $('wRestart').onclick=async()=>{
   try{await fetch('/api/restart',{method:'POST'})}catch(e){}
   wSay(tt('wRestarting'),'ok');
 };
-// ---- gry na karcie SD: uruchom, usuń, wgraj ----
+// ---- gry (karta SD albo flash): uruchom, usuń, wgraj ----
 let gBusy=false;
 const gEsc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const gSize=n=>n<1024?n+' B':n<1048576?(n/1024).toFixed(0)+' KB':n<1073741824?(n/1048576).toFixed(2)+' MB':(n/1073741824).toFixed(2)+' GB';
@@ -322,7 +322,7 @@ async function gLoad(){
     const r=await fetch('/api/roms',{cache:'no-store'});
     if(!r.ok)throw new Error(await r.text());
     const j=await r.json();
-    $('gInfo').textContent='/roms/md · '+j.entries.length;
+    $('gInfo').textContent=(j.st=='flash'?'FLASH':'SD')+' '+j.dir+' · '+j.entries.length;
     $('gFree').textContent=j.total?tt('gFree')+gSize(j.free)+tt('gOf')+gSize(j.total):'';
     const e=j.entries.sort((a,b)=>a.n.localeCompare(b.n,undefined,{sensitivity:'base'}));
     if(!e.length){ul.innerHTML='<li class="empty">'+t('gEmpty')+'</li>';return}

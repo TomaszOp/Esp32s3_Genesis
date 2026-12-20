@@ -22,11 +22,11 @@ The developer documentation (modules, files and how they work together) is in **
 - **Automatic frame skipping.** The game always runs at full speed, and the screen gets as many frames as fit in the time budget, typically about 30 frames/s on the LCD. A minimum frame skip can be set in the menu.
 - ROMs in `.bin`, `.md`, `.gen` and `.smd` format, up to **4 MB**. The ROM is loaded into PSRAM.
 - **Console region:** auto (from the game header), USA, Europe (PAL) or Japan.
-- **Save states:** 4 slots per game, stored on the SD card in `/saves/md/<game>_<slot>.sav`.
+- **Save states:** 4 slots per game, stored in `/saves/md/<game>_<slot>.sav` on the SD card (or in flash, see *Games in flash* below).
 - **Two players:** pad 1 is the physical buttons plus phone pad 1. Pad 2 is phone pad 2.
 - **Sound:** 48 kHz stereo I2S with 16 volume levels (3.5 dB steps), a soft limiter and mute.
 - **Settings are remembered** in NVS: volume, brightness, frame skip, Wi-Fi, region, LCD test, language, mute and the last game.
-- **Last game autostart:** at boot the last played game is loaded. Otherwise the first ROM on the card is loaded, and if there is no card, the ROM stored in the `romtest` flash partition.
+- **Last game autostart:** at boot the last played game is loaded, otherwise the first ROM in `/roms/md`. If there is no game at all, only Wi-Fi and the web page start; after a game is uploaded from the 🎮 GAMES page the console restarts and plays it.
 - **Languages:** English and Polish for the on-screen menu and the web page. The default is set in `board.h`.
 
 ### Controls (physical buttons)
@@ -97,7 +97,7 @@ The page works best in landscape mode. **⛶ full screen** hides the browser bar
 
 **Home page**
 - **PAD 1 / PAD 2:** each player opens the page on their own phone and picks a pad.
-- **🎮 GAMES:** the ROM list on the SD card.
+- **🎮 GAMES:** the ROM list on the SD card (or in flash).
 - **⚙ WIFI:** network settings.
 
 **Games page** (`/roms`)
@@ -198,12 +198,13 @@ pio device monitor         # serial log, 115200 baud
 - After changing `sdkconfig.defaults`, delete `sdkconfig.esp32s3_genesis` so that it is generated again.
 - **Defaults** (volume, brightness, frame skip, Wi-Fi, region, LCD test, mute, language) are in the *defaults* section of `src/board.h` (`DEF_*`). They are used when the device has no saved value yet and after *Restore defaults*.
 - **Console log groups** are in the *logs* section of `board.h`. Comment out a line such as `//#define LOG_SOUND "sound"` to remove that group from the program. Errors (`LOG_ERRORS`) are always shown.
-- **Game without an SD card:** write a ROM (up to 4 MB) to the `romtest` partition:
+- **Games in flash (without an SD card):** set `#define STORAGE STORAGE_FLASH` in `src/board.h` (default `STORAGE_SD`). Everything works as with the card (game list, save states, web upload and delete), but `/roms/md` and `/saves/md` are in the LittleFS partition `storage` (about 13 MB) and the SD card is not used at all. Games can be uploaded from the web page, or put into `data/roms/md/` and written with:
   ```bash
-  esptool.py --chip esp32s3 write_flash 0x310000 game.bin
+  pio run -t uploadfs
   ```
+  `uploadfs` replaces the whole partition, so save states and games uploaded from the web page are erased. The image is built by `scripts/littlefs_image.py` (installs `littlefs-python` on first use) and allows long file names.
 
-Flash layout (`partitions.csv`): `nvs` 24 KB, `factory` app 3 MB, `romtest` 4 MB.
+Flash layout (`partitions.csv`): `nvs` 24 KB, `factory` app 3 MB, `storage` (LittleFS) about 13 MB. The old `romtest` partition is gone: after updating, flash the program once with `pio run -t upload` (it writes the new partition table).
 
 ---
 
@@ -244,11 +245,11 @@ Opis programu dla programisty (moduły, pliki i jak współpracują) jest w **[S
 - **Samoczynne pomijanie klatek.** Gra zawsze idzie w pełnym tempie, a na ekran trafia tyle klatek, ile mieści się w czasie, zwykle około 30 kl/s na LCD. Minimalne pomijanie ustawia się w menu.
 - ROM-y `.bin`, `.md`, `.gen`, `.smd`, do **4 MB**. ROM jest wczytywany do PSRAM.
 - **Region konsoli:** auto (z nagłówka gry), USA, Europa (PAL) albo Japonia.
-- **Zapis stanu gry:** 4 sloty na grę, na karcie SD w `/saves/md/<gra>_<slot>.sav`.
+- **Zapis stanu gry:** 4 sloty na grę, w `/saves/md/<gra>_<slot>.sav` na karcie SD (albo we flash, patrz *Gry we flash* niżej).
 - **Dwóch graczy:** pad 1 to przyciski urządzenia plus telefon z padem 1. Pad 2 to telefon z padem 2.
 - **Dźwięk:** I2S 48 kHz stereo, 16 poziomów głośności (co 3,5 dB), miękki ogranicznik i wyciszenie.
 - **Ustawienia są zapamiętywane** w NVS: głośność, jasność, pomijanie klatek, Wi-Fi, region, test LCD, język, wyciszenie i ostatnia gra.
-- **Start ostatniej gry:** przy włączeniu wczytuje się ostatnio uruchomiona gra. Gdy jej nie ma, pierwsza z karty, a bez karty ROM z partycji `romtest` we flash.
+- **Start ostatniej gry:** przy włączeniu wczytuje się ostatnio uruchomiona gra, a gdy jej nie ma, pierwsza z `/roms/md`. Jeśli nie ma żadnej gry, startuje tylko Wi-Fi i strona WWW; po wgraniu gry na stronie 🎮 GRY konsola uruchamia się ponownie z tą grą.
 - **Języki:** polski i angielski, w menu na ekranie i na stronie WWW. Domyślny ustawia się w `board.h`.
 
 ### Sterowanie (przyciski urządzenia)
@@ -319,7 +320,7 @@ Stronę najlepiej trzymać poziomo. **⛶ pełny ekran** chowa paski przeglądar
 
 **Strona główna**
 - **PAD 1 / PAD 2:** każdy gracz otwiera stronę na swoim telefonie i wybiera pad.
-- **🎮 GRY:** lista ROM-ów na karcie SD.
+- **🎮 GRY:** lista ROM-ów na karcie SD (albo we flash).
 - **⚙ WIFI:** ustawienia sieci.
 
 **Strona gier** (`/roms`)
@@ -420,12 +421,13 @@ pio device monitor         # logi, 115200 bodów
 - Po zmianie `sdkconfig.defaults` usuń `sdkconfig.esp32s3_genesis`, żeby wygenerował się od nowa.
 - **Wartości domyślne** (głośność, jasność, pomijanie klatek, Wi-Fi, region, test LCD, wyciszenie, język) są w sekcji *ustawień domyślnych* w `src/board.h` (`DEF_*`). Działają, gdy urządzenie nie ma jeszcze zapisanej wartości, i po *Przywróć domyślne*.
 - **Grupy logów** są w sekcji *logów* w `board.h`. Zakomentuj linię, np. `//#define LOG_SOUND "sound"`, a ta grupa zniknie z programu. Błędy (`LOG_ERRORS`) są widoczne zawsze.
-- **Gra bez karty SD:** wgraj ROM (do 4 MB) do partycji `romtest`:
+- **Gry we flash (bez karty SD):** ustaw `#define STORAGE STORAGE_FLASH` w `src/board.h` (domyślnie `STORAGE_SD`). Wszystko działa tak samo jak z kartą (lista gier, zapisy stanu, wgrywanie i usuwanie ze strony WWW), tylko `/roms/md` i `/saves/md` są na partycji LittleFS `storage` (około 13 MB), a karta SD nie jest w ogóle używana. Gry wgrywa się ze strony WWW albo wrzuca do `data/roms/md/` i wgrywa poleceniem:
   ```bash
-  esptool.py --chip esp32s3 write_flash 0x310000 gra.bin
+  pio run -t uploadfs
   ```
+  `uploadfs` zastępuje całą partycję, więc kasuje zapisy stanu i gry wgrane ze strony. Obraz buduje `scripts/littlefs_image.py` (przy pierwszym użyciu instaluje `littlefs-python`) i obsługuje długie nazwy plików.
 
-Podział flash (`partitions.csv`): `nvs` 24 KB, program `factory` 3 MB, `romtest` 4 MB.
+Podział flash (`partitions.csv`): `nvs` 24 KB, program `factory` 3 MB, `storage` (LittleFS) około 13 MB. Starej partycji `romtest` już nie ma: po aktualizacji wgraj raz program przez `pio run -t upload` (zapisuje nową tablicę partycji).
 
 ---
 
