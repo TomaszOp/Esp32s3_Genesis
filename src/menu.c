@@ -474,6 +474,9 @@ static void info_screen(void)
         snprintf(l[n++], sizeof(l[0]), T(L_I_PSRAM),
                  (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024));
         snprintf(l[n++], sizeof(l[0]), "%s", T(L_I_CORE));
+        // 41 characters do not fit one 40-column line: the address goes on the next line
+        snprintf(l[n++], sizeof(l[0]), "Port:");
+        snprintf(l[n++], sizeof(l[0]), "  github.com/TomaszOp/Esp32s3_Genesis");
 
         begin();
         frame_chrome(T(L_I_TITLE), T(L_I_HELP));
