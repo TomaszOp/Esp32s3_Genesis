@@ -163,6 +163,11 @@ The clock is set by `LCD_SPI_HZ`. 40 MHz is safe, and some displays also work at
 - Format the card as **FAT32**. Put games in **`/roms/md/`**. Save states go to `/saves/md/` and the folder is created automatically.
 - If the card reports errors, lower `SD_FREQ_KHZ` to 10000 or 4000.
 - A bare microSD socket on the SDMMC controller is also supported. Set `SD_USE_SPI 0`; the pins are in `board.h`.
+- **The card reader is optional.** To keep games and save states in the ESP32's flash instead, set in `src/board.h`:
+  ```c
+  #define STORAGE         STORAGE_FLASH   // default: STORAGE_SD
+  ```
+  The card is then not used at all and the reader does not need to be connected. Games are uploaded from the web page (🎮 GAMES) or with `pio run -t uploadfs` from `data/roms/md/` (about 13 MB in total). The first upload of the program after this change must be `pio run -t upload`, because it writes the new partition table. Details: *Games in flash* in section 5.
 
 ### MAX98357A I2S amplifier (DAC)
 | MAX98357A pin | ESP32-S3 |
@@ -390,6 +395,11 @@ Zegar ustawia `LCD_SPI_HZ`. 40 MHz jest bezpieczne, niektóre wyświetlacze dzia
 - Sformatuj kartę jako **FAT32**. Gry wgraj do **`/roms/md/`**. Zapisy stanu trafiają do `/saves/md/`, a katalog tworzy się sam.
 - Przy błędach karty zmniejsz `SD_FREQ_KHZ` do 10000 albo 4000.
 - Działa też gołe gniazdo microSD na kontrolerze SDMMC. Ustaw `SD_USE_SPI 0`; piny są w `board.h`.
+- **Czytnik kart nie jest konieczny.** Żeby trzymać gry i zapisy stanu we flash ESP32, ustaw w `src/board.h`:
+  ```c
+  #define STORAGE         STORAGE_FLASH   // domyślnie: STORAGE_SD
+  ```
+  Karta nie jest wtedy w ogóle używana i czytnika nie trzeba podłączać. Gry wgrywa się ze strony WWW (🎮 GRY) albo poleceniem `pio run -t uploadfs` z katalogu `data/roms/md/` (razem około 13 MB). Pierwsze wgranie programu po tej zmianie musi być przez `pio run -t upload`, bo zapisuje nową tablicę partycji. Szczegóły: *Gry we flash* w punkcie 5.
 
 ### Wzmacniacz I2S MAX98357A (DAC)
 | Pin MAX98357A | ESP32-S3 |

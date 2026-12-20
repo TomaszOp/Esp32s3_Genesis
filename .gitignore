@@ -4,4 +4,4 @@ sdkconfig
 sdkconfig.*
 !sdkconfig.defaults
 .vscode/
-
+data/roms/md/
