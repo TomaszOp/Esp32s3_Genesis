@@ -172,7 +172,8 @@ bool emu_init(void *rom, size_t rom_size, const char *path, bool rom_on_heap)
     cur_rom_size = rom_size;
     cur_rom_heap = rom_on_heap;
     snprintf(cur_rom_path, sizeof(cur_rom_path), "%s", path ? path : "");
-    start_rom(rom, rom_size);
+    if (rom)
+        start_rom(rom, rom_size);   // without a ROM the emulator task opens the menu first
     return true;
 }
 
@@ -405,6 +406,14 @@ static void emu_task(void *arg)
             if (!emu_load_game(p)) LOGE("emu", "Nie udało się wczytać %s", p);
             skipped = 99;
             if (!emu_has_game()) { menu_run(); raw_old = input_read(); }
+            continue;
+        }
+        // no game yet (boot in "choose game" mode, or no game found): only the menu runs
+        if (!emu_has_game()) {
+            menu_run();
+            raw_old = input_read();
+            menu_armed = false;
+            skipped = 99;
             continue;
         }
         const bool open_menu = menu_armed && (raw_old & M) && !(raw & M);

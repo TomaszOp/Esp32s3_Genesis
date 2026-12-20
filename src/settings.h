@@ -18,6 +18,7 @@ typedef struct {
     bool lcd_test;     // show the LCD test at boot
     bool mute;         // sound muted (MUTE on the web pad)
     int lang;          // LANG_PL / LANG_EN (lang.h)
+    int boot_mode;     // BOOT_LAST_GAME / BOOT_SELECT (board.h): what happens at power-on
     char last_rom[256];// path of the last started game, loaded at boot
 } settings_t;
 

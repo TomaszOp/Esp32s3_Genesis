@@ -31,6 +31,7 @@ enum { LANG_PL = 0, LANG_EN = 1, LANG_COUNT };
     X(L_M_RESET,       "Reset gry",                    "Reset game") \
     X(L_M_SETTINGS,    "Ustawienia",                   "Settings") \
     X(L_M_INFO,        "Informacje",                   "Information") \
+    X(L_M_HELP0,       " ▲▼ wybór  A/START OK",          " ▲▼ select  A/START OK") \
     X(L_M_HELP,        " ▲▼ wybór  ◀▶ slot  A/START OK  MENU gra", " ▲▼ select ◀▶ slot  A/START OK MENU game") \
     X(L_SLOT_SAVED,    "slot %d (zapis)",              "slot %d (saved)") \
     X(L_SLOT_EMPTY,    "slot %d (pusty)",              "slot %d (empty)") \
@@ -74,6 +75,15 @@ enum { LANG_PL = 0, LANG_EN = 1, LANG_COUNT };
     X(L_REGION_HINT,   "Region zadziała po resecie gry", "Region applies after game reset") \
     X(L_REGION_CHANGED,"Region zmieniony: użyj \"Reset gry\"", "Region changed: use \"Reset game\"") \
     /* ---- info ---- */ \
+    X(L_NG_TITLE,      "Brak gier",                    "No games") \
+    X(L_NG_WEB,        "Wgraj grę na stronie WWW (GRY):", "Upload a game on the web page (GAMES):") \
+    X(L_NG_SD,         "albo skopiuj ją na kartę SD.", "or copy it to the SD card.") \
+    X(L_NG_FLASH,      "albo: pio run -t uploadfs",    "or: pio run -t uploadfs") \
+    X(L_NG_WAIT,       "Lista otworzy się sama.",      "The list opens by itself.") \
+    X(L_NG_HELP,       " B menu",                      " B menu") \
+    X(L_S_BOOT,        "Start konsoli",                "Power-on start") \
+    X(L_BOOT_LAST,     "ostatnia gra",                 "last game") \
+    X(L_BOOT_SELECT,   "wybór gry",                    "choose game") \
     X(L_I_TITLE,       "Informacje",                   "Information") \
     X(L_I_HELP,        " B wróć  MENU gra",            " B back  MENU game") \
     X(L_I_GAME,        "Gra:   %s",                    "Game:  %s") \

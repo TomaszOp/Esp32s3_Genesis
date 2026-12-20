@@ -322,13 +322,17 @@ static bool games_screen(void)
     const char **labels = malloc(n * sizeof(char *));
     char (*shown)[COLS] = heap_caps_malloc(n * COLS, MALLOC_CAP_SPIRAM);
     int sel = 0, top = 0;
-    const char *cur = base_name(emu_game_path());
+    // ▶ marks the running game; the cursor starts on it, or with no game running
+    // on the last played one (boot in "choose game" mode)
+    const char *cur = emu_has_game() ? emu_game_path() : "";
+    const char *last = emu_has_game() ? emu_game_path() : settings.last_rom;
     for (int i = 0; i < n; i++) {
-        char tmp[COLS];
+        char tmp[COLS], path[300];
+        snprintf(path, sizeof(path), "%s/%s", ROM_DIR, names[i]);
         shorten(tmp, names[i], COLS - 6);
-        snprintf(shown[i], COLS, "%s %s", strcmp(names[i], cur) ? " " : "▶", tmp);
+        snprintf(shown[i], COLS, "%s %s", strcmp(path, cur) ? " " : "▶", tmp);
         labels[i] = shown[i];
-        if (!strcmp(names[i], cur)) sel = i;
+        if (!strcmp(path, last)) sel = i;
     }
     move_sel(&sel, &top, n, 0);
 
@@ -361,13 +365,13 @@ static bool games_screen(void)
 static const lang_str_t region_names[REGION_COUNT] = {L_REG_AUTO, L_REG_USA, L_REG_EUROPE, L_REG_JAPAN};
 
 // Settings: volume, brightness, frameskip, Wi-Fi, region, LCD test, language,
-// defaults. Values change with left/right and are saved to NVS on exit.
+// power-on start (last game / choose game), defaults. Values change with left/right and are saved to NVS on exit.
 static void settings_screen(void)
 {
-    enum { S_VOL, S_BRIGHT, S_SKIP, S_WIFI, S_REGION, S_LCDTEST, S_LANG, S_DEFAULTS, S_BACK, S_N };
+    enum { S_VOL, S_BRIGHT, S_SKIP, S_WIFI, S_REGION, S_LCDTEST, S_LANG, S_BOOT, S_DEFAULTS, S_BACK, S_N };
     static const lang_str_t label_ids[S_N] = {
         L_S_VOLUME, L_S_BRIGHT, L_S_SKIP, L_S_WIFI,
-        L_S_REGION, L_S_LCDTEST, L_S_LANG, L_S_DEFAULTS, L_BACK,
+        L_S_REGION, L_S_LCDTEST, L_S_LANG, L_S_BOOT, L_S_DEFAULTS, L_BACK,
     };
     const char *labels[S_N];
     char v[S_N][24];
@@ -382,6 +386,7 @@ static void settings_screen(void)
         snprintf(v[S_REGION], 24, "%s", T(region_names[settings.region]));
         snprintf(v[S_LCDTEST], 24, "%s", T(settings.lcd_test ? L_ON : L_OFF));
         snprintf(v[S_LANG], 24, "%s", T(L_LANG_NAME));
+        snprintf(v[S_BOOT], 24, "%s", T(settings.boot_mode == BOOT_SELECT ? L_BOOT_SELECT : L_BOOT_LAST));
         for (int i = 0; i < S_N; i++) labels[i] = T(label_ids[i]);
         for (int i = 0; i < S_N; i++) values[i] = (i == S_BACK || i == S_DEFAULTS) ? NULL : v[i];
         draw_list(T(L_S_TITLE), T(L_S_HELP), labels, values, S_N, sel, top);
@@ -441,6 +446,9 @@ static void settings_screen(void)
                 settings.lang = (settings.lang + d + LANG_COUNT) % LANG_COUNT;
                 LOGF_MENU("Język: %s", lang_code());
                 break;
+            case S_BOOT:
+                settings.boot_mode = settings.boot_mode == BOOT_SELECT ? BOOT_LAST_GAME : BOOT_SELECT;
+                break;
         }
     }
     settings_save();
@@ -476,48 +484,104 @@ static void info_screen(void)
     }
 }
 
+// ------------------------------------------------------------------ no games
+// Number of games in ROM_DIR (stops counting at 1 - only "any?" matters)
+static int count_games(void)
+{
+    DIR *d = opendir(ROM_DIR);
+    if (!d) return 0;
+    int n = 0;
+    struct dirent *e;
+    while (!n && (e = readdir(d)))
+        if (e->d_name[0] != '.' && is_rom(e->d_name)) n++;
+    closedir(d);
+    return n;
+}
+
+// Screen shown with no game running and no games in ROM_DIR: how to upload one and
+// the console address. Refreshed every second.
+// true = a game has appeared (open the list), false = B / MENU or a game started from the web page
+static bool no_games_screen(void)
+{
+    for (;;) {
+        if (count_games()) return true;
+        char l[COLS + 8], w[64];
+        begin();
+        frame_chrome(T(L_NG_TITLE), T(L_NG_HELP));
+        snprintf(l, sizeof(l), T(L_NO_GAMES), ROM_DIR + strlen(STORAGE_MOUNT));
+        text(1, 3, l, C_TITLE, COLS - 2);
+        text(1, 5, T(L_NG_WEB), C_TEXT, COLS - 2);
+        wifi_info(w, sizeof(w));
+        snprintf(l, sizeof(l), "Wi-Fi: %s", w);
+        text(1, 7, l, C_VAL, COLS - 2);
+        text(1, 9, T(STORAGE == STORAGE_FLASH ? L_NG_FLASH : L_NG_SD), C_TEXT, COLS - 2);
+        text(1, 11, T(L_NG_WAIT), C_DIM, COLS - 2);
+        end();
+        const int k = get_key(1000);
+        if (k == K_BACK || k == K_MENU || emu_game_pending()) return false;
+    }
+}
+
 // ------------------------------------------------------------------ main menu
 // Main menu: resume, games, save / load state (slot 1..N), reset, settings, info.
-// Blocks the emulator task until the player returns to the game.
+// With no game running (boot in "choose game" mode, or no game found) it starts
+// with the game list (or the "no games" screen) and offers only games, settings
+// and info. Blocks the emulator task until a game runs.
 void menu_run(void)
 {
     enum { M_RESUME, M_GAMES, M_SAVE, M_LOAD, M_RESET, M_SETTINGS, M_INFO, M_N };
     static const lang_str_t label_ids[M_N] = {
         L_M_RESUME, L_M_GAMES, L_M_SAVE, L_M_LOAD, L_M_RESET, L_M_SETTINGS, L_M_INFO,
     };
-    const char *labels[M_N];
     static int slot = 1;
     int sel = 0, top = 0;
     in_prev = input_read() | input_read_p2();
     status_text[0] = 0;
     LOGF_MENU("Menu otwarte");
 
+    // no game running: go straight to choosing one
+    if (!emu_has_game() && !emu_game_pending()) {
+        if ((count_games() || no_games_screen()) && games_screen()) goto out;
+    }
+
     for (;;) {
+        // items shown: all of them with a game running, otherwise games / settings / info
+        int items[M_N], n = 0;
+        const bool game = emu_has_game();
+        for (int i = 0; i < M_N; i++)
+            if (game || i == M_GAMES || i == M_SETTINGS || i == M_INFO) items[n++] = i;
+        if (sel >= n) sel = n - 1;
+        const int it = items[sel];
+
         char sv[2][24], path[300];
-        const char *values[M_N] = {0};
+        const char *labels[M_N], *values[M_N] = {0};
         for (int i = 0; i < 2; i++) {
             state_path(slot, path, sizeof(path));
             snprintf(sv[i], 24, T(file_exists(path) ? L_SLOT_SAVED : L_SLOT_EMPTY), slot);
         }
-        for (int i = 0; i < M_N; i++) labels[i] = T(label_ids[i]);
-        values[M_SAVE] = sv[0];
-        values[M_LOAD] = sv[1];
+        for (int i = 0; i < n; i++) {
+            labels[i] = T(label_ids[items[i]]);
+            if (items[i] == M_SAVE) values[i] = sv[0];
+            if (items[i] == M_LOAD) values[i] = sv[1];
+        }
         char title[COLS + 1], id[64];
         game_id(id, sizeof(id));
-        snprintf(title, sizeof(title), "MENU - %.30s", id);
-        draw_list(title, T(L_M_HELP), labels, values, M_N, sel, top);
+        if (game) snprintf(title, sizeof(title), "MENU - %.30s", id);
+        else snprintf(title, sizeof(title), "MENU");
+        draw_list(title, T(game ? L_M_HELP : L_M_HELP0), labels, values, n, sel, top);
 
         const int k = get_key(1000);
-        if (k == K_UP) move_sel(&sel, &top, M_N, -1);
-        else if (k == K_DOWN) move_sel(&sel, &top, M_N, +1);
-        else if ((k == K_LEFT || k == K_RIGHT) && (sel == M_SAVE || sel == M_LOAD))
+        if (k == K_UP) move_sel(&sel, &top, n, -1);
+        else if (k == K_DOWN) move_sel(&sel, &top, n, +1);
+        else if ((k == K_LEFT || k == K_RIGHT) && (it == M_SAVE || it == M_LOAD))
             slot = (slot - 1 + (k == K_RIGHT ? 1 : 3)) % 4 + 1;
-        else if (k == K_MENU || k == K_BACK || (k == K_OK && sel == M_RESUME)) {
+        else if (k == K_MENU || k == K_BACK || (k == K_OK && it == M_RESUME)) {
             if (emu_has_game() || emu_game_pending()) break;
             set_status(C_ERR, "%s", T(L_NO_GAME));
         } else if (k == K_OK) {
-            switch (sel) {
+            switch (it) {
             case M_GAMES:
+                if (!game && !count_games()) { if (!no_games_screen()) break; }
                 if (games_screen()) goto out;
                 break;
             case M_SAVE:

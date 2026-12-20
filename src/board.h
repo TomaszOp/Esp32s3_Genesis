@@ -136,6 +136,9 @@
 #define DEF_REGION       0      // 0 = auto (z nagłówka gry), 1 = USA, 2 = Europa, 3 = Japonia / EN: 0 = auto, 1 = USA, 2 = Europe, 3 = Japan
 #define DEF_LCD_TEST     1      // 1 = test LCD (napis i pasy kolorów) przy starcie / EN: 1 = LCD test at boot
 #define DEF_MUTE         0      // 1 = start z wyciszonym dźwiękiem / EN: 1 = start muted
+#define BOOT_LAST_GAME   0      // start: od razu ostatnia gra / EN: boot: the last game right away
+#define BOOT_SELECT      1      // start: lista gier, gracz wybiera / EN: boot: game list, the player chooses
+#define DEF_BOOT_MODE    BOOT_LAST_GAME // zachowanie po włączeniu (zmiana też w menu Ustawienia) / EN: behaviour at power-on (also in Settings)
 #define DEF_LANG         LANG_PL // język menu i strony WWW: LANG_PL albo LANG_EN (napisy: lang.h, lang_pl.json, lang_en.json) / EN: menu and web page language
 // =====================================================================
 

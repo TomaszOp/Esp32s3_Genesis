@@ -17,6 +17,7 @@
  * @return false when there is not enough memory
  */
 bool emu_init(void *rom, size_t rom_size, const char *path, bool rom_on_heap);
+/* rom may be NULL: then no game runs and the emulator task starts with the menu. */
 
 /** Starts the emulation task on core 1 (CORE_EMU). */
 void emu_start_task(void);

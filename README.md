@@ -26,7 +26,10 @@ The developer documentation (modules, files and how they work together) is in **
 - **Two players:** pad 1 is the physical buttons plus phone pad 1. Pad 2 is phone pad 2.
 - **Sound:** 48 kHz stereo I2S with 16 volume levels (3.5 dB steps), a soft limiter and mute.
 - **Settings are remembered** in NVS: volume, brightness, frame skip, Wi-Fi, region, LCD test, language, mute and the last game.
-- **Last game autostart:** at boot the last played game is loaded, otherwise the first ROM in `/roms/md`. If there is no game at all, only Wi-Fi and the web page start; after a game is uploaded from the 🎮 GAMES page the console restarts and plays it.
+- **Power-on start** (`DEF_BOOT_MODE` in `board.h`, changeable in *Settings*):
+  - *last game* (default): the last played game starts right away, otherwise the first ROM in `/roms/md`.
+  - *choose game*: the game list opens with the cursor on the last played game, so A starts it. Nothing is emulated until a game is chosen (on the console or on the 🎮 GAMES web page). B or MENU leads to a short menu with only *Choose game*, *Settings* and *Information*.
+  - With no games at all the screen says how to upload one and shows the console's Wi-Fi address; the list opens by itself once a game is uploaded.
 - **Languages:** English and Polish for the on-screen menu and the web page. The default is set in `board.h`.
 
 ### Controls (physical buttons)
@@ -73,6 +76,7 @@ These images are rendered from the real menu code, at 2× the LCD resolution.
 | Console region | auto / USA / Europe / Japan | takes effect after "Reset game" |
 | LCD test at boot | on / off | 5 s colour bars and "LCD OK" |
 | Language / Język | English / polski | menu and web page |
+| Power-on start | last game / choose game | what happens when the console is switched on |
 | Restore defaults | – | the values from `board.h` |
 
 | Information |
@@ -196,7 +200,7 @@ pio device monitor         # serial log, 115200 baud
 ```
 
 - After changing `sdkconfig.defaults`, delete `sdkconfig.esp32s3_genesis` so that it is generated again.
-- **Defaults** (volume, brightness, frame skip, Wi-Fi, region, LCD test, mute, language) are in the *defaults* section of `src/board.h` (`DEF_*`). They are used when the device has no saved value yet and after *Restore defaults*.
+- **Defaults** (volume, brightness, frame skip, Wi-Fi, region, LCD test, mute, language, power-on start) are in the *defaults* section of `src/board.h` (`DEF_*`). They are used when the device has no saved value yet and after *Restore defaults*.
 - **Console log groups** are in the *logs* section of `board.h`. Comment out a line such as `//#define LOG_SOUND "sound"` to remove that group from the program. Errors (`LOG_ERRORS`) are always shown.
 - **Games in flash (without an SD card):** set `#define STORAGE STORAGE_FLASH` in `src/board.h` (default `STORAGE_SD`). Everything works as with the card (game list, save states, web upload and delete), but `/roms/md` and `/saves/md` are in the LittleFS partition `storage` (about 13 MB) and the SD card is not used at all. Games can be uploaded from the web page, or put into `data/roms/md/` and written with:
   ```bash
@@ -249,7 +253,10 @@ Opis programu dla programisty (moduły, pliki i jak współpracują) jest w **[S
 - **Dwóch graczy:** pad 1 to przyciski urządzenia plus telefon z padem 1. Pad 2 to telefon z padem 2.
 - **Dźwięk:** I2S 48 kHz stereo, 16 poziomów głośności (co 3,5 dB), miękki ogranicznik i wyciszenie.
 - **Ustawienia są zapamiętywane** w NVS: głośność, jasność, pomijanie klatek, Wi-Fi, region, test LCD, język, wyciszenie i ostatnia gra.
-- **Start ostatniej gry:** przy włączeniu wczytuje się ostatnio uruchomiona gra, a gdy jej nie ma, pierwsza z `/roms/md`. Jeśli nie ma żadnej gry, startuje tylko Wi-Fi i strona WWW; po wgraniu gry na stronie 🎮 GRY konsola uruchamia się ponownie z tą grą.
+- **Start konsoli** (`DEF_BOOT_MODE` w `board.h`, zmiana w *Ustawieniach*):
+  - *ostatnia gra* (domyślnie): od razu startuje ostatnio uruchomiona gra, a gdy jej nie ma, pierwsza z `/roms/md`.
+  - *wybór gry*: otwiera się lista gier z kursorem na ostatniej grze, więc A ją uruchamia. Nic nie jest emulowane, dopóki nie wybierzesz gry (na konsoli albo na stronie 🎮 GRY). B lub MENU prowadzi do krótkiego menu z samymi pozycjami *Wybierz grę*, *Ustawienia* i *Informacje*.
+  - Gdy nie ma żadnej gry, ekran podpowiada, jak ją wgrać, i pokazuje adres Wi-Fi konsoli; po wgraniu gry lista otwiera się sama.
 - **Języki:** polski i angielski, w menu na ekranie i na stronie WWW. Domyślny ustawia się w `board.h`.
 
 ### Sterowanie (przyciski urządzenia)
@@ -296,6 +303,7 @@ Obrazki są wygenerowane z prawdziwego kodu menu, w powiększeniu 2× względem 
 | Region konsoli | auto / USA / Europa / Japonia | działa po „Reset gry” |
 | Test LCD przy starcie | wł. / wył. | 5 s pasów kolorów i napis „LCD OK” |
 | Język / Language | polski / English | menu i strona WWW |
+| Start konsoli | ostatnia gra / wybór gry | co się dzieje po włączeniu konsoli |
 | Przywróć domyślne | – | wartości z `board.h` |
 
 | Informacje |
@@ -419,7 +427,7 @@ pio device monitor         # logi, 115200 bodów
 ```
 
 - Po zmianie `sdkconfig.defaults` usuń `sdkconfig.esp32s3_genesis`, żeby wygenerował się od nowa.
-- **Wartości domyślne** (głośność, jasność, pomijanie klatek, Wi-Fi, region, test LCD, wyciszenie, język) są w sekcji *ustawień domyślnych* w `src/board.h` (`DEF_*`). Działają, gdy urządzenie nie ma jeszcze zapisanej wartości, i po *Przywróć domyślne*.
+- **Wartości domyślne** (głośność, jasność, pomijanie klatek, Wi-Fi, region, test LCD, wyciszenie, język, start konsoli) są w sekcji *ustawień domyślnych* w `src/board.h` (`DEF_*`). Działają, gdy urządzenie nie ma jeszcze zapisanej wartości, i po *Przywróć domyślne*.
 - **Grupy logów** są w sekcji *logów* w `board.h`. Zakomentuj linię, np. `//#define LOG_SOUND "sound"`, a ta grupa zniknie z programu. Błędy (`LOG_ERRORS`) są widoczne zawsze.
 - **Gry we flash (bez karty SD):** ustaw `#define STORAGE STORAGE_FLASH` w `src/board.h` (domyślnie `STORAGE_SD`). Wszystko działa tak samo jak z kartą (lista gier, zapisy stanu, wgrywanie i usuwanie ze strony WWW), tylko `/roms/md` i `/saves/md` są na partycji LittleFS `storage` (około 13 MB), a karta SD nie jest w ogóle używana. Gry wgrywa się ze strony WWW albo wrzuca do `data/roms/md/` i wgrywa poleceniem:
   ```bash
