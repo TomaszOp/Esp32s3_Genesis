@@ -32,6 +32,8 @@
 
 #define COLS 40               // text columns (320 / 8)
 #define ROWS 20               // text rows (240 / 12)
+#define LINE_BYTES (2 * COLS + 16)   // buffer for one line of UTF-8 text (2 bytes per letter)
+#define VALUE_BYTES 48         // buffer for a value on the right of a list
 #define LIST_TOP 2            // first row of a list
 #define LIST_ROWS 15          // rows 2..16
 #define STATUS_ROW 18         // row of the temporary status message
@@ -50,7 +52,7 @@ static const uint16_t colors[] = {
 
 // ------------------------------------------------------------------ drawing
 static frame_t *fb;                  // frame being drawn (between begin() and end())
-static char status_text[COLS + 8];   // status message shown in STATUS_ROW
+static char status_text[LINE_BYTES]; // status message shown in STATUS_ROW
 static int status_color;             // its colour index
 static int64_t status_until;         // esp_timer time when the message disappears
 
@@ -90,8 +92,8 @@ static int utf8_next(const char **s)
     return c;
 }
 
-// Font glyph for a code point: ASCII first, then the extra glyphs (Polish letters,
-// arrows); unknown characters show as '?'.
+// Font glyph for a code point: ASCII first, then the extra glyphs (accented and
+// Cyrillic letters, arrows); unknown characters show as '?'.
 static int glyph_index(int cp)
 {
     if (cp >= 32 && cp < 127) return cp - 32;
@@ -164,7 +166,7 @@ static void draw_list(const char *title, const char *help, const char *const *la
         if (s) fill_rows(row, 1, C_SEL_BG);
         text(1, row, labels[k], s ? C_SEL : C_TEXT, values && values[k] ? 26 : COLS - 2);
         if (values && values[k]) {
-            char v[32];
+            char v[64];
             snprintf(v, sizeof(v), s ? "◀ %s ▶" : "%s", values[k]);
             text_right(row, v, s ? C_SEL : C_VAL);
         }
@@ -337,7 +339,7 @@ static bool games_screen(void)
     move_sel(&sel, &top, n, 0);
 
     bool loaded = false;
-    char title[COLS + 1];
+    char title[LINE_BYTES];
     snprintf(title, sizeof(title), T(STORAGE == STORAGE_FLASH ? L_GAMES_FLASH : L_GAMES_TITLE), n);
     for (;;) {
         draw_list(title, T(L_GAMES_HELP), labels, NULL, n, sel, top);
@@ -374,19 +376,19 @@ static void settings_screen(void)
         L_S_REGION, L_S_LCDTEST, L_S_LANG, L_S_BOOT, L_S_DEFAULTS, L_BACK,
     };
     const char *labels[S_N];
-    char v[S_N][24];
+    char v[S_N][VALUE_BYTES];
     const char *values[S_N];
     int sel = 0, top = 0;
     const int old_region = settings.region;
     for (;;) {
-        snprintf(v[S_VOL], 24, "%d/%d%s", settings.volume, AUDIO_VOL_MAX, audio_get_mute() ? " (mute)" : "");
-        snprintf(v[S_BRIGHT], 24, "%d%%", settings.brightness);
-        snprintf(v[S_SKIP], 24, "%d", settings.frameskip);
-        snprintf(v[S_WIFI], 24, "%s", T(settings.wifi ? L_ON : L_OFF));
-        snprintf(v[S_REGION], 24, "%s", T(region_names[settings.region]));
-        snprintf(v[S_LCDTEST], 24, "%s", T(settings.lcd_test ? L_ON : L_OFF));
-        snprintf(v[S_LANG], 24, "%s", T(L_LANG_NAME));
-        snprintf(v[S_BOOT], 24, "%s", T(settings.boot_mode == BOOT_SELECT ? L_BOOT_SELECT : L_BOOT_LAST));
+        snprintf(v[S_VOL], VALUE_BYTES, "%d/%d%s", settings.volume, AUDIO_VOL_MAX, audio_get_mute() ? " (mute)" : "");
+        snprintf(v[S_BRIGHT], VALUE_BYTES, "%d%%", settings.brightness);
+        snprintf(v[S_SKIP], VALUE_BYTES, "%d", settings.frameskip);
+        snprintf(v[S_WIFI], VALUE_BYTES, "%s", T(settings.wifi ? L_ON : L_OFF));
+        snprintf(v[S_REGION], VALUE_BYTES, "%s", T(region_names[settings.region]));
+        snprintf(v[S_LCDTEST], VALUE_BYTES, "%s", T(settings.lcd_test ? L_ON : L_OFF));
+        snprintf(v[S_LANG], VALUE_BYTES, "%s", T(L_LANG_NAME));
+        snprintf(v[S_BOOT], VALUE_BYTES, "%s", T(settings.boot_mode == BOOT_SELECT ? L_BOOT_SELECT : L_BOOT_LAST));
         for (int i = 0; i < S_N; i++) labels[i] = T(label_ids[i]);
         for (int i = 0; i < S_N; i++) values[i] = (i == S_BACK || i == S_DEFAULTS) ? NULL : v[i];
         draw_list(T(L_S_TITLE), T(L_S_HELP), labels, values, S_N, sel, top);
@@ -461,7 +463,7 @@ static void settings_screen(void)
 static void info_screen(void)
 {
     for (;;) {
-        char l[10][COLS + 8], tmp[64];
+        char l[10][LINE_BYTES], tmp[64];
         int n = 0;
         shorten(tmp, base_name(emu_game_path()), COLS - 7);
         snprintf(l[n++], sizeof(l[0]), T(L_I_GAME), tmp[0] ? tmp : T(L_I_FLASH));
@@ -508,7 +510,7 @@ static bool no_games_screen(void)
 {
     for (;;) {
         if (count_games()) return true;
-        char l[COLS + 8], w[64];
+        char l[LINE_BYTES], w[64];
         begin();
         frame_chrome(T(L_NG_TITLE), T(L_NG_HELP));
         snprintf(l, sizeof(l), T(L_NO_GAMES), ROM_DIR + strlen(STORAGE_MOUNT));
@@ -556,11 +558,11 @@ void menu_run(void)
         if (sel >= n) sel = n - 1;
         const int it = items[sel];
 
-        char sv[2][24], path[300];
+        char sv[2][VALUE_BYTES], path[300];
         const char *labels[M_N], *values[M_N] = {0};
         for (int i = 0; i < 2; i++) {
             state_path(slot, path, sizeof(path));
-            snprintf(sv[i], 24, T(file_exists(path) ? L_SLOT_SAVED : L_SLOT_EMPTY), slot);
+            snprintf(sv[i], VALUE_BYTES, T(file_exists(path) ? L_SLOT_SAVED : L_SLOT_EMPTY), slot);
         }
         for (int i = 0; i < n; i++) {
             labels[i] = T(label_ids[items[i]]);

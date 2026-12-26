@@ -49,7 +49,7 @@ int ym2612_index;
 int ym2612_clock;
 
 extern unsigned char gwenesis_vdp_regs[0x20];
-extern unsigned int gwenesis_vdp_status;
+extern unsigned short gwenesis_vdp_status;
 extern unsigned short CRAM565[256];
 extern int screen_width, screen_height;
 extern int hint_pending;
@@ -439,13 +439,14 @@ static void emu_task(void *arg)
         pad = raw;
         if (pad & M)   // MENU + up/down = volume, not passed to the game
             pad &= ~((1u << BTN_UP) | (1u << BTN_DOWN));
+        pad = input_game(1, pad);      // stick tilt -> pulses, only for the game
         if (pad != pad_old) {
             for (int b = 0; b < 8; b++) {
                 if (pad & (1u << b)) gwenesis_io_pad_press_button(0, b);
                 else                 gwenesis_io_pad_release_button(0, b);
             }
         }
-        const uint32_t p2 = input_read_p2();
+        const uint32_t p2 = input_game(2, input_read_p2());
         if (p2 != pad2_old) {
             for (int b = 0; b < 8; b++) {
                 if (p2 & (1u << b)) gwenesis_io_pad_press_button(1, b);

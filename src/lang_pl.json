@@ -1,7 +1,7 @@
 {
 "lang": "pl",
 "back": "&lt; menu",
-"swap": "&#8644; leworęczny",
+"set": "&#9881; ustawienia",
 "fs": "&#9974; pełny ekran",
 "fsExit": "&#9974; zamknij",
 "hint": "Obróć telefon poziomo",
@@ -38,7 +38,8 @@
 "wShow": "pokaż hasło",
 "wSave": "Zapisz",
 "wRestart": "Restart",
-"wHelp": "Zmiany działają po restarcie urządzenia. Gdy połączenie z routerem się nie uda (15 s), urządzenie tworzy własną sieć. ESP32 obsługuje tylko sieci 2,4 GHz. Adres strony w sieci domowej znajdziesz w menu emulatora (Informacje).",
+"wOpenAsk": "Hasło jest puste. Zapisać sieć jako otwartą, bez hasła? Poprzednie hasło tej sieci zostanie skasowane.",
+"wHelp": "Zapisane hasło nigdy nie jest tu pokazywane. Przy każdej zmianie wpisz je od początku. Zmiany działają po restarcie urządzenia. Gdy połączenie z routerem się nie uda (15 s), urządzenie tworzy własną sieć. ESP32 obsługuje tylko sieci 2,4 GHz. Adres strony w sieci domowej znajdziesz w menu emulatora (Informacje).",
 "wLoadErr": "Nie mogę wczytać ustawień",
 "wNow": "Teraz: ",
 "wSsidLen": "Nazwa sieci musi mieć od 1 do 32 znaków",
@@ -46,5 +47,16 @@
 "wSaving": "Zapisuję...",
 "wSaved": "Zapisano. Zrestartuj urządzenie, żeby zmiany zadziałały.",
 "wRestartAsk": "Zrestartować urządzenie teraz? Niezapisany stan gry zostanie utracony.",
-"wRestarting": "Restart... Połącz się z właściwą siecią i otwórz tę stronę ponownie."
+"wRestarting": "Restart... Połącz się z właściwą siecią i otwórz tę stronę ponownie.",
+"sStick": "Gałka analogowa",
+"sX": "Czułość lewo/prawo",
+"sY": "Czułość góra/dół",
+"sAnalog": "Stopniowany analog",
+"sHelp": "Czułość ustala, jak szybko działa pełne wychylenie gałki. Stopniowany analog: małe wychylenie to wolniejszy ruch. Gra dostaje wtedy krótkie wciśnięcia kierunku, więc efekt zależy od gry. Przy 100% pełne wychylenie działa jak przytrzymany kierunek. Krzyżak działa zawsze bez zmian.",
+"sLayout": "Układ",
+"sLefty": "Leworęczny (zamiana stron)",
+"sReset": "Reset (ustawienia domyślne)",
+"sSaved": "Zapisano",
+"sSaveErr": "Nie udało się zapisać",
+"sNote": "Zmiany działają od razu i zapisują się w urządzeniu, osobno dla każdego pada. Przycisk przywraca ustawienia domyślne tylko tego pada."
 }

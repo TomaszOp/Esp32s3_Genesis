@@ -161,9 +161,27 @@
 	extern unsigned char M68K_RAM[];
 #endif
 
-#define FETCH8ROM(A) ((ROM_DATA[((A) ^ 1)]))
-#define FETCH16ROM(A) ((*(unsigned short *)&ROM_DATA[(A)]))
-#define FETCH32ROM(A) ( (*(unsigned int *)&ROM_DATA[(A)] << 16) | (*(unsigned int *)&ROM_DATA[(A)] >> 16) )
+/* Odczyt ROM z maską 24 bitów (68000 ma 24 linie adresowe) i kontrolą końca gry. Bufor ROM jest niewiele
+   większy od pliku gry, a część gier czyta dalej (np. szuka pamięci zapisu pod 0x200001): dostają 0xFF. */
+extern unsigned int ROM_SIZE;   /* rozmiar gry w bajtach, parzysty; ustawia load_cartridge() */
+
+static inline unsigned int FETCH8ROM(unsigned int a)
+{
+  a &= 0xFFFFFF;
+  return a < ROM_SIZE ? ROM_DATA[a ^ 1] : 0xFF;
+}
+static inline unsigned int FETCH16ROM(unsigned int a)
+{
+  a &= 0xFFFFFF;
+  return a < ROM_SIZE ? *(unsigned short *)&ROM_DATA[a] : 0xFFFF;
+}
+static inline unsigned int FETCH32ROM(unsigned int a)
+{
+  a &= 0xFFFFFF;
+  if (a >= ROM_SIZE) return 0xFFFFFFFF;
+  unsigned int v = *(unsigned int *)&ROM_DATA[a];
+  return (v << 16) | (v >> 16);
+}
 
 #if GNW_TARGET_MARIO !=0 || GNW_TARGET_ZELDA!=0
 
@@ -187,12 +205,16 @@
 
 #endif
 
-#define m68k_read_immediate_16(A) ( ( (A) & 0x800000) ? FETCH16RAM((A)) : FETCH16ROM((A)) )
-#define m68k_read_immediate_32(A) ( ( (A) & 0x800000) ? FETCH32RAM((A)) : FETCH32ROM((A)) )
+/* Rozkazy i dane względem PC: kod działający w RAM musi też czytać dane z RAM, a nie z ROM.
+   Maskę 24 bitów dla ROM nakładają funkcje FETCHxxROM. */
+#define IN_RAM(A) ((A) & 0x800000)
 
-#define m68k_read_pcrelative_8(A) ( FETCH8ROM((A)) )
-#define m68k_read_pcrelative_16(A) ( FETCH16ROM((A)) )
-#define m68k_read_pcrelative_32(A) ( FETCH32ROM((A)) )
+#define m68k_read_immediate_16(A) ( IN_RAM(A) ? FETCH16RAM((A)) : FETCH16ROM((A)) )
+#define m68k_read_immediate_32(A) ( IN_RAM(A) ? FETCH32RAM((A)) : FETCH32ROM((A)) )
+
+#define m68k_read_pcrelative_8(A) ( IN_RAM(A) ? FETCH8RAM((A)) : FETCH8ROM((A)) )
+#define m68k_read_pcrelative_16(A) ( IN_RAM(A) ? FETCH16RAM((A)) : FETCH16ROM((A)) )
+#define m68k_read_pcrelative_32(A) ( IN_RAM(A) ? FETCH32RAM((A)) : FETCH32ROM((A)) )
 
 /* Read from anywhere */
 unsigned int  m68k_read_memory_8(unsigned int address);

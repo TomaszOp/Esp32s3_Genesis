@@ -1,12 +1,14 @@
 // webpad.c - HTTP server: virtual gamepad, Wi-Fi settings and ROM manager.
 //   "/"      - home page with PAD 1 / PAD 2 / Wi-Fi / Games buttons
 //   "/pad1"  - player 1 pad (also drives the emulator menu), "/pad2" - player 2 pad
-//   "/lang.js" - page texts in the current language (L={...}); "/lang.js?set=en|pl" changes it
-//   "/wifi", "/roms" - the same page (Wi-Fi settings, list of games on the SD card)
+//   "/lang.js" - page texts in the current language (L={...}); "/lang.js?set=en" (pl, es, fr, de, cs, ru) changes it
+//   "/wifi", "/roms", "/settings" - the same page (Wi-Fi, list of games, pad settings)
 //   "/api/wifi" GET/POST, "/api/restart" POST, "/api/roms" GET,
+//   "/api/pad?pad=1|2" GET/POST (settings of one pad),
 //   "/api/run?name=", "/api/delete?name=", "/api/upload?name=" POST
-//   "/ws"    - WebSocket: the phone sends 3 bytes [pad number 1|2, mask lo, mask hi]
-//              (old 2-byte format = pad 1) on every change and every 0.5 s.
+//   "/ws"    - WebSocket: the phone sends 5 bytes [pad number 1|2, mask lo, mask hi,
+//              directions held only by the stick, stick tilt 0..100]
+//              (3 bytes = no stick, old 2-byte format = pad 1) on every change and every 0.5 s.
 // All pages are one file, webpad.html (embedded in the firmware via EMBED_TXTFILES);
 // the JavaScript picks the view from the URL path.
 #include "webpad.h"
@@ -24,6 +26,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 #include <sys/stat.h>
@@ -34,22 +37,41 @@
 // Files embedded by EMBED_TXTFILES (each ends with an extra \0)
 extern const char page_start[] asm("_binary_webpad_html_start");
 extern const char page_end[] asm("_binary_webpad_html_end");
-extern const char lang_pl_start[] asm("_binary_lang_pl_json_start");
-extern const char lang_pl_end[] asm("_binary_lang_pl_json_end");
-extern const char lang_en_start[] asm("_binary_lang_en_json_start");
-extern const char lang_en_end[] asm("_binary_lang_en_json_end");
+#define LANG_FILE(xx) \
+    extern const char lang_##xx##_start[] asm("_binary_lang_" #xx "_json_start"); \
+    extern const char lang_##xx##_end[] asm("_binary_lang_" #xx "_json_end");
+LANG_FILE(pl)
+LANG_FILE(en)
+LANG_FILE(es)
+LANG_FILE(fr)
+LANG_FILE(de)
+LANG_FILE(cs)
+LANG_FILE(ru)
+
+// page texts of every language, by LANG_xx
+static const struct { const char *start, *end; } lang_files[LANG_COUNT] = {
+    [LANG_PL] = { lang_pl_start, lang_pl_end },
+    [LANG_EN] = { lang_en_start, lang_en_end },
+    [LANG_ES] = { lang_es_start, lang_es_end },
+    [LANG_FR] = { lang_fr_start, lang_fr_end },
+    [LANG_DE] = { lang_de_start, lang_de_end },
+    [LANG_CS] = { lang_cs_start, lang_cs_end },
+    [LANG_RU] = { lang_ru_start, lang_ru_end },
+};
 
 // Every connection (phone) has its own state; a pad = OR of all phones with that number
 #define MAX_CLIENTS 4
 static struct {
     int fd;          // socket of the WebSocket connection
     uint8_t pad;     // 1 or 2, 0 = slot free / buttons released
-    uint32_t mask;   // pressed buttons (input.h BTN_* bits)
+    uint32_t mask;   // pressed buttons (input.h BTN_* bits), stick directions included
+    uint8_t stick;   // directions (bits 0..3 of mask) held only by the stick
+    uint8_t tilt;    // stick tilt 0..100
 } clients[MAX_CLIENTS];
 static portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;   // httpd task writes, emu task reads
 
 // Stores the button mask of one phone (finds its slot or takes a free one).
-static void client_set(int fd, int pad, uint32_t mask)
+static void client_set(int fd, int pad, uint32_t mask, uint8_t stick, uint8_t tilt)
 {
     portENTER_CRITICAL(&lock);
     int slot = -1;
@@ -61,6 +83,8 @@ static void client_set(int fd, int pad, uint32_t mask)
         clients[slot].fd = fd;
         clients[slot].pad = pad;
         clients[slot].mask = mask;
+        clients[slot].stick = stick & mask & 0x0F;
+        clients[slot].tilt = tilt > 100 ? 100 : tilt;
     }
     portEXIT_CRITICAL(&lock);
 }
@@ -70,7 +94,7 @@ static void client_remove(int fd)
 {
     portENTER_CRITICAL(&lock);
     for (int i = 0; i < MAX_CLIENTS; i++)
-        if (clients[i].fd == fd) { clients[i].pad = 0; clients[i].mask = 0; }
+        if (clients[i].fd == fd) { clients[i].pad = 0; clients[i].mask = 0; clients[i].stick = 0; }
     portEXIT_CRITICAL(&lock);
 }
 
@@ -84,9 +108,25 @@ uint32_t webpad_buttons_pad(int pad)
     return m;
 }
 
+uint32_t webpad_stick(int pad, int *tilt)
+{
+    uint32_t stick = 0, held = 0;
+    int t = 0;
+    portENTER_CRITICAL(&lock);
+    for (int i = 0; i < MAX_CLIENTS; i++) {
+        if (clients[i].pad != pad) continue;
+        held |= clients[i].mask & ~(uint32_t)clients[i].stick;   // D-pad or keyboard, maybe on another phone
+        stick |= clients[i].stick;
+        if (clients[i].stick && clients[i].tilt > t) t = clients[i].tilt;
+    }
+    portEXIT_CRITICAL(&lock);
+    *tilt = t;
+    return stick & ~held;
+}
+
 uint32_t webpad_buttons(void) { return webpad_buttons_pad(1); }
 
-// GET /, /pad1, /pad2, /wifi, /roms - always the same embedded HTML page.
+// GET /, /pad1, /pad2, /wifi, /roms, /settings - always the same embedded HTML page.
 static esp_err_t page_get(httpd_req_t *req)
 {
     httpd_resp_set_type(req, "text/html; charset=utf-8");
@@ -95,7 +135,7 @@ static esp_err_t page_get(httpd_req_t *req)
 }
 
 // GET /lang.js - page texts: "L=" + lang_xx.json + ";" (same language as the emulator menu).
-// "?set=en|pl" changes and saves the language first.
+// "?set=en" (or another code from lang.c) changes and saves the language first.
 static esp_err_t lang_get(httpd_req_t *req)
 {
     char q[16], v[4];
@@ -108,9 +148,8 @@ static esp_err_t lang_get(httpd_req_t *req)
             LOGF_WEBPAD("Język zmieniony ze strony: %s", lang_code());
         }
     }
-    const bool en = settings.lang == LANG_EN;
-    const char *s = en ? lang_en_start : lang_pl_start;
-    const char *e = en ? lang_en_end : lang_pl_end;
+    const int l = lang_from_code(lang_code());
+    const char *s = lang_files[l].start, *e = lang_files[l].end;
     httpd_resp_set_type(req, "application/javascript; charset=utf-8");
     httpd_resp_set_hdr(req, "Cache-Control", "no-cache");
     httpd_resp_send_chunk(req, "L=", 2);
@@ -143,9 +182,6 @@ static esp_err_t send_err(httpd_req_t *req, const char *status, const char *msg)
     return httpd_resp_sendstr(req, msg);
 }
 
-// Picks the message for the current language (error texts shown on the page).
-static const char *tr(const char *pl, const char *en) { return settings.lang == LANG_EN ? en : pl; }
-
 // Sends v as a JSON string (in quotes, with " \ and control characters escaped)
 static void json_str(httpd_req_t *req, const char *v)
 {
@@ -164,6 +200,7 @@ static void json_str(httpd_req_t *req, const char *v)
 }
 
 // GET /api/wifi - saved configuration and the current state ("now") as JSON.
+// The passwords are never sent: anyone in the network could read them.
 static esp_err_t wifi_get(httpd_req_t *req)
 {
     wifi_cfg_t c;
@@ -174,15 +211,14 @@ static esp_err_t wifi_get(httpd_req_t *req)
     httpd_resp_set_hdr(req, "Cache-Control", "no-cache");
     httpd_resp_sendstr_chunk(req, c.sta ? "{\"mode\":\"sta\",\"ssid\":" : "{\"mode\":\"ap\",\"ssid\":");
     json_str(req, c.ssid);
-    httpd_resp_sendstr_chunk(req, ",\"pass\":");    json_str(req, c.pass);
     httpd_resp_sendstr_chunk(req, ",\"ap_ssid\":"); json_str(req, c.ap_ssid);
-    httpd_resp_sendstr_chunk(req, ",\"ap_pass\":"); json_str(req, c.ap_pass);
     httpd_resp_sendstr_chunk(req, ",\"now\":");     json_str(req, now);
     httpd_resp_sendstr_chunk(req, "}");
     return httpd_resp_send_chunk(req, NULL, 0);
 }
 
-// POST /api/wifi - form mode=sta|ap, ssid, pass. Validates and saves to NVS;
+// POST /api/wifi - form mode=sta|ap, ssid, pass. Validates and saves to NVS
+// (an empty pass = open network, it does not keep the saved password);
 // the new settings are used after a restart.
 static esp_err_t wifi_post(httpd_req_t *req)
 {
@@ -202,16 +238,82 @@ static esp_err_t wifi_post(httpd_req_t *req)
     url_decode(pass);
     const size_t sl = strlen(ssid), pl = strlen(pass);
     if (sl < 1 || sl > 32)
-        return send_err(req, "400 Bad Request", tr("Nazwa sieci musi mieć od 1 do 32 znaków", "Network name must be 1 to 32 characters"));
+        return send_err(req, "400 Bad Request", T(L_E_SSID));
     if (pl > 63 || (pl > 0 && pl < 8))
-        return send_err(req, "400 Bad Request", tr("Hasło musi mieć 8-63 znaki albo być puste", "Password must be 8-63 characters or empty"));
+        return send_err(req, "400 Bad Request", T(L_E_PASS));
     wifi_cfg_t c;
     wifi_get_cfg(&c);
     c.sta = !strcmp(mode, "sta");
     if (c.sta) { strcpy(c.ssid, ssid); strcpy(c.pass, pass); }
     else       { strcpy(c.ap_ssid, ssid); strcpy(c.ap_pass, pass); }
-    if (!wifi_save_cfg(&c)) return send_err(req, "500 Internal Server Error", tr("Błąd zapisu", "Save error"));
+    if (!wifi_save_cfg(&c)) return send_err(req, "500 Internal Server Error", T(L_E_SAVE));
     return httpd_resp_sendstr(req, "OK");
+}
+
+// Reads a number lo..hi from a query string or a form body into *out.
+// A missing or bad value changes nothing.
+static void form_int(const char *body, const char *key, int lo, int hi, int *out)
+{
+    char v[8], *end;
+    if (httpd_query_key_value(body, key, v, sizeof(v)) != ESP_OK) return;
+    const long n = strtol(v, &end, 10);
+    if (end != v && !*end && n >= lo && n <= hi) *out = n;
+}
+
+// Pad number from the ?pad= parameter, 0 = missing or bad.
+static int pad_param(httpd_req_t *req)
+{
+    char q[32];
+    int pad = 0;
+    if (httpd_req_get_url_query_str(req, q, sizeof(q)) == ESP_OK) form_int(q, "pad", 1, 2, &pad);
+    return pad;
+}
+
+// GET /api/pad?pad=1|2 - settings of one pad as JSON.
+static esp_err_t pad_get(httpd_req_t *req)
+{
+    const int pad = pad_param(req);
+    if (!pad) return send_err(req, "400 Bad Request", "pad?");
+    const pad_cfg_t *p = &settings.pad[pad - 1];
+    char b[80];
+    snprintf(b, sizeof(b), "{\"x\":%d,\"y\":%d,\"analog\":%d,\"lefty\":%d,\"min\":%d}",
+             p->sens_x, p->sens_y, p->analog, p->lefty, PAD_SENS_MIN);
+    httpd_resp_set_type(req, "application/json; charset=utf-8");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-cache");
+    return httpd_resp_sendstr(req, b);
+}
+
+// POST /api/pad?pad=1|2 - form x, y (sensitivity), analog, lefty, or reset=1 for the board.h
+// defaults of this pad. Used at once and saved to NVS. Answers with the settings, like GET.
+static esp_err_t pad_post(httpd_req_t *req)
+{
+    const int pad = pad_param(req);
+    char body[100];
+    if (!pad || req->content_len >= sizeof(body)) return send_err(req, "400 Bad Request", "pad?");
+    int got = 0;
+    while (got < (int)req->content_len) {
+        int r = httpd_req_recv(req, body + got, req->content_len - got);
+        if (r <= 0) return ESP_FAIL;
+        got += r;
+    }
+    body[got] = 0;
+    pad_cfg_t *p = &settings.pad[pad - 1];
+    int reset = 0, analog = p->analog, lefty = p->lefty;
+    form_int(body, "reset", 0, 1, &reset);
+    if (reset) {
+        settings_pad_defaults(pad);
+    } else {
+        form_int(body, "x", PAD_SENS_MIN, 100, &p->sens_x);
+        form_int(body, "y", PAD_SENS_MIN, 100, &p->sens_y);
+        form_int(body, "analog", 0, 1, &analog);
+        form_int(body, "lefty", 0, 1, &lefty);
+        p->analog = analog;
+        p->lefty = lefty;
+    }
+    settings_save();
+    LOGF_WEBPAD("Pad %d: czułość %d/%d%%, stopniowanie %s, leworęczny %s", pad, p->sens_x, p->sens_y,
+                p->analog ? "wł." : "wył.", p->lefty ? "tak" : "nie");
+    return pad_get(req);
 }
 
 // Restarts the chip shortly after the HTTP answer has been sent.
@@ -256,7 +358,11 @@ static bool get_name(httpd_req_t *req, char *name, size_t len, char *path, size_
 static esp_err_t roms_get(httpd_req_t *req)
 {
     DIR *d = opendir(ROM_DIR);
-    if (!d) return send_err(req, "500 Internal Server Error", tr("Brak katalogu z grami " ROM_DIR, "No games folder " ROM_DIR));
+    if (!d) {
+        char msg[128];
+        snprintf(msg, sizeof(msg), T(L_E_NO_DIR), ROM_DIR);
+        return send_err(req, "500 Internal Server Error", msg);
+    }
     httpd_resp_set_type(req, "application/json; charset=utf-8");
     httpd_resp_set_hdr(req, "Cache-Control", "no-cache");
     const char *cur = strrchr(emu_game_path(), '/');
@@ -295,7 +401,7 @@ static esp_err_t run_post(httpd_req_t *req)
     char name[200], path[300];
     struct stat st;
     if (!get_name(req, name, sizeof(name), path, sizeof(path)) || stat(path, &st) != 0)
-        return send_err(req, "404 Not Found", tr("Nie ma takiego pliku", "No such file"));
+        return send_err(req, "404 Not Found", T(L_E_NO_FILE));
     emu_request_game(path);
     return httpd_resp_sendstr(req, "OK");
 }
@@ -305,11 +411,11 @@ static esp_err_t delete_post(httpd_req_t *req)
 {
     char name[200], path[300];
     if (!get_name(req, name, sizeof(name), path, sizeof(path)))
-        return send_err(req, "400 Bad Request", tr("Zła nazwa pliku", "Bad file name"));
+        return send_err(req, "400 Bad Request", T(L_E_NAME));
     if (!strcmp(path, emu_game_path()))
-        return send_err(req, "409 Conflict", tr("Tej gry nie można usunąć, bo jest uruchomiona", "This game is running and cannot be deleted"));
+        return send_err(req, "409 Conflict", T(L_E_RUNNING));
     if (unlink(path) != 0)
-        return send_err(req, "500 Internal Server Error", tr("Nie udało się usunąć pliku", "Could not delete the file"));
+        return send_err(req, "500 Internal Server Error", T(L_E_DELETE));
     LOGF_WEBPAD("Usunięto %s", path);
     return httpd_resp_sendstr(req, "OK");
 }
@@ -321,20 +427,20 @@ static esp_err_t upload_post(httpd_req_t *req)
 {
     char name[200], path[300];
     if (!get_name(req, name, sizeof(name), path, sizeof(path)) || !is_rom_name(name))
-        return send_err(req, "400 Bad Request", tr("Dozwolone pliki: .bin .md .gen .smd", "Allowed files: .bin .md .gen .smd"));
+        return send_err(req, "400 Bad Request", T(L_E_TYPE));
     if (req->content_len == 0 || req->content_len > ROM_UPLOAD_MAX)
-        return send_err(req, "400 Bad Request", tr("Plik jest pusty albo większy niż 4 MB", "File is empty or larger than 4 MB"));
+        return send_err(req, "400 Bad Request", T(L_E_SIZE));
     unsigned long long total, free_b;
     if (storage_space(&total, &free_b) && req->content_len + 16384 > free_b)
-        return send_err(req, "507 Insufficient Storage", tr("Za mało wolnego miejsca", "Not enough free space"));
+        return send_err(req, "507 Insufficient Storage", T(L_E_SPACE));
     mkdir(STORAGE_MOUNT "/roms", 0777);
     mkdir(ROM_DIR, 0777);
     char part[310];
     snprintf(part, sizeof(part), "%s.part", path);
     FILE *f = fopen(part, "wb");
     if (!f) return send_err(req, "500 Internal Server Error",
-                            STORAGE == STORAGE_FLASH ? tr("Nie mogę utworzyć pliku we flash", "Cannot create the file in flash")
-                                                     : tr("Nie mogę utworzyć pliku (karta SD?)", "Cannot create the file (SD card?)"));
+                            STORAGE == STORAGE_FLASH ? T(L_E_CREATE_FLASH)
+                                                     : T(L_E_CREATE_SD));
     const size_t BUF = 8192;
     char *buf = heap_caps_malloc(BUF, MALLOC_CAP_SPIRAM);
     if (!buf) { fclose(f); unlink(part); return send_err(req, "500 Internal Server Error", "No memory"); }
@@ -355,7 +461,7 @@ static esp_err_t upload_post(httpd_req_t *req)
     }
     if (!ok) {
         unlink(part);
-        return send_err(req, "500 Internal Server Error", tr("Błąd wgrywania", "Upload error"));
+        return send_err(req, "500 Internal Server Error", T(L_E_UPLOAD));
     }
     LOGF_WEBPAD("Wgrano %s (%u KB)", path, (unsigned)(req->content_len / 1024));
     return httpd_resp_sendstr(req, "OK");
@@ -369,15 +475,16 @@ static esp_err_t ws_handler(httpd_req_t *req)
         LOGF_WEBPAD("Telefon połączony (WebSocket, gniazdo %d)", fd);
         return ESP_OK;   // handshake
     }
-    uint8_t data[4];
+    uint8_t data[8];
     httpd_ws_frame_t frame = { .payload = data };
     esp_err_t err = httpd_ws_recv_frame(req, &frame, sizeof(data));
     if (err != ESP_OK)
         return err;
     if (frame.type == HTTPD_WS_TYPE_BINARY && frame.len >= 3 && (data[0] == 1 || data[0] == 2)) {
-        client_set(fd, data[0], data[1] | (data[2] << 8));
+        const bool stick = frame.len >= 5;
+        client_set(fd, data[0], data[1] | (data[2] << 8), stick ? data[3] : 0, stick ? data[4] : 0);
     } else if (frame.type == HTTPD_WS_TYPE_BINARY && frame.len == 2) {
-        client_set(fd, 1, data[0] | (data[1] << 8));
+        client_set(fd, 1, data[0] | (data[1] << 8), 0, 0);
     } else if (frame.type == HTTPD_WS_TYPE_CLOSE) {
         client_remove(fd);
     }
@@ -398,7 +505,7 @@ void webpad_start(void)
     httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
     cfg.core_id = CORE_IO;
     cfg.stack_size = 6144;
-    cfg.max_uri_handlers = 16;
+    cfg.max_uri_handlers = 20;
     cfg.max_open_sockets = 5;     // 2 phones with WebSocket + page loading
     cfg.lru_purge_enable = true;
     cfg.close_fn = on_close;
@@ -412,6 +519,9 @@ void webpad_start(void)
     static const httpd_uri_t p2 = { .uri = "/pad2", .method = HTTP_GET, .handler = page_get };
     static const httpd_uri_t pw = { .uri = "/wifi", .method = HTTP_GET, .handler = page_get };
     static const httpd_uri_t pr = { .uri = "/roms", .method = HTTP_GET, .handler = page_get };
+    static const httpd_uri_t ps = { .uri = "/settings", .method = HTTP_GET, .handler = page_get };
+    static const httpd_uri_t ap = { .uri = "/api/pad", .method = HTTP_GET, .handler = pad_get };
+    static const httpd_uri_t app = { .uri = "/api/pad", .method = HTTP_POST, .handler = pad_post };
     static const httpd_uri_t aw = { .uri = "/api/wifi", .method = HTTP_GET, .handler = wifi_get };
     static const httpd_uri_t awp = { .uri = "/api/wifi", .method = HTTP_POST, .handler = wifi_post };
     static const httpd_uri_t ars = { .uri = "/api/restart", .method = HTTP_POST, .handler = restart_post };
@@ -424,11 +534,11 @@ void webpad_start(void)
     httpd_register_uri_handler(server, &root);
     httpd_register_uri_handler(server, &p1);
     httpd_register_uri_handler(server, &p2);
-    const httpd_uri_t *extra[] = { &pw, &pr, &aw, &awp, &ars, &ar, &arun, &adel, &aup };
+    const httpd_uri_t *extra[] = { &pw, &pr, &ps, &ap, &app, &aw, &awp, &ars, &ar, &arun, &adel, &aup };
     for (int i = 0; i < (int)(sizeof(extra) / sizeof(extra[0])); i++)
         httpd_register_uri_handler(server, extra[i]);
     httpd_register_uri_handler(server, &lang);
     httpd_register_uri_handler(server, &ws);
     running = true;
-    LOGF_WEBPAD("Strona gotowa (pad 1, pad 2, Wi-Fi, gry)");
+    LOGF_WEBPAD("Strona gotowa (pad 1, pad 2, ustawienia, Wi-Fi, gry)");
 }

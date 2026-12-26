@@ -139,7 +139,13 @@
 #define BOOT_LAST_GAME   0      // start: od razu ostatnia gra / EN: boot: the last game right away
 #define BOOT_SELECT      1      // start: lista gier, gracz wybiera / EN: boot: game list, the player chooses
 #define DEF_BOOT_MODE    BOOT_LAST_GAME // zachowanie po włączeniu (zmiana też w menu Ustawienia) / EN: behaviour at power-on (also in Settings)
-#define DEF_LANG         LANG_PL // język menu i strony WWW: LANG_PL albo LANG_EN (napisy: lang.h, lang_pl.json, lang_en.json) / EN: menu and web page language
+// Pady WWW: wspólne wartości domyślne pada 1 i 2, każdy zmienia się osobno na stronie /settings
+// EN: web pads: the same defaults for pad 1 and 2, each is changed separately on the /settings page
+#define DEF_PAD_SENS_X   100    // gałka, czułość lewo/prawo 30..100 % / EN: stick sensitivity left/right
+#define DEF_PAD_SENS_Y   100    // gałka, czułość góra/dół 30..100 % / EN: stick sensitivity up/down
+#define DEF_PAD_ANALOG   0      // 1 = małe wychylenie gałki to wolniejszy ruch / EN: 1 = a slight tilt moves slower
+#define DEF_PAD_LEFTY    0      // 1 = układ dla leworęcznych / EN: 1 = left-handed layout
+#define DEF_LANG         LANG_PL // język menu i strony WWW: LANG_PL, LANG_EN, LANG_ES, LANG_FR, LANG_DE, LANG_CS, LANG_RU (napisy: lang.h, lang_xx.json) / EN: menu and web page language
 // =====================================================================
 
 #define LCD_TEST_MS      5000   // czas testu LCD przy starcie [ms] / EN: LCD test duration [ms]

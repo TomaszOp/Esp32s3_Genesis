@@ -20,6 +20,7 @@ __license__ = "GPLv3"
 #include <stdint.h>
 #include <string.h>
 #include <assert.h>
+#include <stdlib.h>
 #include <ctype.h>
 
 #include "m68k.h"
@@ -65,7 +66,8 @@ unsigned char *M68K_RAM=(void *)(uint32_t)(0); // 68K RAM
 #else
 
 unsigned char *ROM_DATA; // 68K Main Program (uncompressed)
-unsigned char M68K_RAM[MAX_RAM_SIZE];    // 68K RAM
+unsigned int ROM_SIZE;   // rozmiar gry; odczyt dalej daje 0xFF (FETCHxxROM w m68k.h)
+unsigned char M68K_RAM[MAX_RAM_SIZE + 4]; // 68K RAM; + 4: dostęp 32-bitowy pod ostatnim adresem wychodzi za koniec
 #endif
 
 
@@ -120,12 +122,14 @@ void load_cartridge(unsigned char *buffer, size_t size)
     ROM_DATA = realloc(ROM_DATA, (size & ~0xFFFF) + 0x10000); // 64KB align just in case
     memcpy(ROM_DATA, buffer, size);
     #endif
+    ROM_SIZE = (size + 1) & ~1;
 
     // https://github.com/franckverrot/EmulationResources/blob/master/consoles/megadrive/genesis_rom.txt
     if (ROM_DATA[1] == 0x03 && ROM_DATA[8] == 0xAA && ROM_DATA[9] == 0xBB)
     {
       printf("--SMD de-interleave mode--\n");
       memmove(ROM_DATA, ROM_DATA + 512, size - 512);
+      ROM_SIZE -= 512;
       uint8 *temp = malloc(0x4000);
       for (size_t i = 0; i < size; i += 0x4000)
       {

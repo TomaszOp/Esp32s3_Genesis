@@ -1,7 +1,7 @@
 {
 "lang": "en",
 "back": "&lt; menu",
-"swap": "&#8644; left-handed",
+"set": "&#9881; settings",
 "fs": "&#9974; full screen",
 "fsExit": "&#9974; exit",
 "hint": "Turn the phone sideways",
@@ -38,7 +38,8 @@
 "wShow": "show password",
 "wSave": "Save",
 "wRestart": "Restart",
-"wHelp": "Changes take effect after a restart. If connecting to the router fails (15 s), the device creates its own network. ESP32 supports 2.4 GHz networks only. The page address on a home network is shown in the emulator menu (Information).",
+"wOpenAsk": "The password is empty. Save the network as open, without a password? The previous password of this network will be erased.",
+"wHelp": "The saved password is never shown here. Type it again with every change. Changes take effect after a restart. If connecting to the router fails (15 s), the device creates its own network. ESP32 supports 2.4 GHz networks only. The page address on a home network is shown in the emulator menu (Information).",
 "wLoadErr": "Cannot load settings",
 "wNow": "Now: ",
 "wSsidLen": "Network name must be 1 to 32 characters",
@@ -46,5 +47,16 @@
 "wSaving": "Saving...",
 "wSaved": "Saved. Restart the device to apply the changes.",
 "wRestartAsk": "Restart the device now? Unsaved game progress will be lost.",
-"wRestarting": "Restarting... Connect to the right network and open this page again."
+"wRestarting": "Restarting... Connect to the right network and open this page again.",
+"sStick": "Analog stick",
+"sX": "Left/right sensitivity",
+"sY": "Up/down sensitivity",
+"sAnalog": "Graduated analog",
+"sHelp": "Sensitivity sets how fast a full tilt of the stick works. Graduated analog: a slight tilt moves slower. The game then gets short presses of the direction, so the effect depends on the game. At 100% a full tilt works like a held direction. The D-pad always works as before.",
+"sLayout": "Layout",
+"sLefty": "Left-handed (swap sides)",
+"sReset": "Reset (defaults)",
+"sSaved": "Saved",
+"sSaveErr": "Could not save",
+"sNote": "Changes work at once and are saved in the device, separately for each pad. The button restores the defaults of this pad only."
 }

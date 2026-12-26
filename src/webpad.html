@@ -19,7 +19,7 @@ padding:6px 10px;white-space:nowrap;touch-action:manipulation}
 #tabs button.cur{background:#c22;border-color:#f55;color:#fff}
 body.ctl #tabs{display:flex}
 body.ctl #title{display:none}
-body.menu #back,body.menu #swap,body.pg #swap{display:none}
+body.menu #back,body.menu #set,body.pg #set{display:none}
 #st{font-size:12px;min-width:60px;text-align:right;color:#f77}
 #st.on{color:#7e7}
 @media (max-width:700px){header{gap:5px;padding:4px 6px}header button{font-size:12px;padding:5px 6px}#st{min-width:0}}
@@ -52,7 +52,7 @@ background:#c22;color:#fff;font:bold clamp(24px,8vmin,44px) system-ui,sans-serif
 #gList button.run{background:#2a8a3a}
 #gList button.del{background:#a22;padding:8px 12px}
 #gList .empty{justify-content:center;color:#999;padding:14px}
-#gMsg,#wMsg{min-height:1.3em;font-weight:bold}
+#gMsg,#wMsg,#sMsg{min-height:1.3em;font-weight:bold}
 .err{color:#f88}.ok{color:#7e7}
 #gProg{width:100%;height:14px;display:none;accent-color:#c22}
 .page fieldset{border:2px solid #444;border-radius:10px;padding:8px 12px;display:flex;flex-direction:column;gap:8px}
@@ -63,6 +63,11 @@ background:#c22;color:#fff;font:bold clamp(24px,8vmin,44px) system-ui,sans-serif
 .page .row button{flex:1;min-width:140px;font-size:17px;padding:12px;background:#c22}
 .page .row button.warn{background:#555}
 .page small{color:#999}
+#vSet input[type=range]{width:100%;height:36px;margin:0;accent-color:#c22}
+#sTabs{display:flex;gap:10px}#sTabs button{flex:1;border:2px solid #555;background:#2a2a2a}
+#sTabs #s1.cur{background:#c22;border-color:#f55}#sTabs #s2.cur{background:#2463c9;border-color:#6a9ff0}
+#vSet .val{display:flex;justify-content:space-between;gap:10px}
+#vSet input:disabled{opacity:.4}
 /* ---- pad ---- */
 main.view{align-items:center;justify-content:space-between;padding:2vmin 5vmin;gap:3vmin;width:100%;max-width:1200px;margin:0 auto}
 main.view.show{display:flex}
@@ -110,7 +115,7 @@ body.p2 #abc .b{background:#1d55b5}
 <button id="back" data-t="back"></button>
 <b id="title">SEGA MEGA DRIVE</b>
 <span id="tabs"><button data-go="pad1" id="t1">PAD 1</button><button data-go="pad2" id="t2">PAD 2</button></span>
-<button id="swap" data-t="swap"></button>
+<button id="set" data-go="settings" data-t="set"></button>
 <button id="fs"></button>
 <span id="st">...</span>
 </header>
@@ -121,7 +126,7 @@ body.p2 #abc .b{background:#1d55b5}
 <button data-go="pad1">PAD 1<small data-t="p1"></small></button>
 <button data-go="pad2" class="p2">PAD 2<small data-t="p2"></small></button>
 </nav>
-<nav class="small"><button data-go="roms" data-t="games"></button><button data-go="wifi">&#9881; WIFI</button></nav>
+<nav class="small"><button data-go="roms" data-t="games"></button><button data-go="settings" data-t="set"></button><button data-go="wifi">&#128246; WIFI</button></nav>
 <p data-t="help"></p>
 </div>
 
@@ -144,7 +149,7 @@ body.p2 #abc .b{background:#1d55b5}
 <label for="wSsid" data-t="wSsid"></label>
 <input type="text" id="wSsid" maxlength="32" required>
 <label for="wPass" data-t="wPass"></label>
-<input type="password" id="wPass" maxlength="63">
+<input type="password" id="wPass" maxlength="63" autocomplete="new-password">
 <label><input type="checkbox" id="wShow"> <span data-t="wShow"></span></label>
 <div id="wMsg"></div>
 <div class="row"><button type="submit" data-t="wSave"></button><button type="button" class="warn" id="wRestart" data-t="wRestart"></button></div>
@@ -152,6 +157,24 @@ body.p2 #abc .b{background:#1d55b5}
 <small data-t="wHelp"></small>
 </form>
 </div>
+
+<div id="vSet" class="view page"><form id="sForm">
+<div id="sTabs"><button type="button" id="s1">PAD 1</button><button type="button" id="s2">PAD 2</button></div>
+<fieldset><legend data-t="sStick"></legend>
+<label class="val" for="sX"><span data-t="sX"></span><b id="sXv"></b></label>
+<input type="range" id="sX" max="100" step="5">
+<label class="val" for="sY"><span data-t="sY"></span><b id="sYv"></b></label>
+<input type="range" id="sY" max="100" step="5">
+<label><input type="checkbox" id="sAnalog"> <span data-t="sAnalog"></span></label>
+<small data-t="sHelp"></small>
+</fieldset>
+<fieldset><legend data-t="sLayout"></legend>
+<label><input type="checkbox" id="sLefty"> <span data-t="sLefty"></span></label>
+</fieldset>
+<div id="sMsg"></div>
+<div class="row"><button type="button" class="warn" id="sReset" data-t="sReset"></button></div>
+<small data-t="sNote"></small>
+</form></div>
 
 <main id="vPad" class="view">
 <div id="lft">
@@ -172,7 +195,7 @@ body.p2 #abc .b{background:#1d55b5}
 
 <script>
 const $=id=>document.getElementById(id);
-let ws=null,pad=0,sent=-1,keys=0,stKey='conn';const pts=new Map(),st=$('st');
+let ws=null,pad=0,lastPad='',sent='',keys=0,stKey='conn';const pts=new Map(),st=$('st');
 // ---- język: L z /lang.js, taki sam jak w menu emulatora (Ustawienia) ----
 if(typeof L!='object')window.L={};
 const t=k=>L[k]||k;
@@ -187,14 +210,16 @@ function setSt(k){stKey=k;st.textContent=t(k);st.className=k=='ok'?'on':''}
 const tt=k=>{const d=document.createElement('textarea');d.innerHTML=t(k);return d.value};   // bez znaczników HTML
 // ---- widoki: /, /pad1, /pad2 (bez przeładowania - pełny ekran zostaje) ----
 function show(v,push){
-  const n=v=='pad2'?2:v=='pad1'?1:0,pg=v=='wifi'||v=='roms'?v:'';
+  const n=v=='pad2'?2:v=='pad1'?1:0,pg=v=='wifi'||v=='roms'||v=='settings'?v:'';
   if(pad&&n!=pad)send(0,true);          // puść przyciski starego pada
+  if(n)lastPad=v;else if(!pg)lastPad='';   // z ustawień wraca się do pada
   pad=n;pts.clear();keys=0;if(typeof stickEnd=='function'&&stickId!==null)stickEnd();
   document.body.classList.toggle('menu',!n&&!pg);
   document.body.classList.toggle('pg',!!pg);
-  $('vWifi').classList.toggle('show',pg=='wifi');$('vRoms').classList.toggle('show',pg=='roms');
-  $('title').innerHTML=pg=='wifi'?'WIFI':pg=='roms'?t('games'):'SEGA MEGA DRIVE';
-  if(pg=='wifi')wifiLoad();if(pg=='roms')gLoad();
+  $('vWifi').classList.toggle('show',pg=='wifi');$('vRoms').classList.toggle('show',pg=='roms');$('vSet').classList.toggle('show',pg=='settings');
+  $('title').innerHTML=pg=='wifi'?'WIFI':pg=='roms'?t('games'):pg=='settings'?t('set'):'SEGA MEGA DRIVE';
+  $('back').innerHTML=pg=='settings'&&lastPad?'&lt; PAD '+lastPad.slice(-1):t('back');
+  if(pg=='wifi')wifiLoad();if(n||pg=='settings')setLoad(n||(lastPad=='pad2'?2:1));if(pg=='roms')gLoad();
   document.body.classList.toggle('ctl',!!n);
   document.body.classList.toggle('p2',n==2);
   $('vMenu').classList.toggle('show',!n&&!pg);
@@ -202,37 +227,63 @@ function show(v,push){
   $('t1').classList.toggle('cur',n==1);$('t2').classList.toggle('cur',n==2);
   document.title=n?'Genesis PAD '+n:'Genesis Pad';
   if(push)history.pushState(null,'',n?'/pad'+n:pg?'/'+pg:'/');
-  sent=-1;upd();
+  sent='';upd();
 }
 document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>show(b.dataset.go,true));
-$('back').onclick=()=>show('',true);
+$('back').onclick=()=>show(location.pathname=='/settings'?lastPad:'',true);
 addEventListener('popstate',()=>show(location.pathname.slice(1),false));
-// ---- leworęczny: zamiana stron, zapamiętana w przeglądarce ----
-function lefty(on){document.body.classList.toggle('lefty',on);try{localStorage.lefty=on?1:0}catch(e){}}
-$('swap').onclick=()=>lefty(!document.body.classList.contains('lefty'));
-try{lefty(localStorage.lefty=='1')}catch(e){}
-// ---- krzyżak albo gałka analogowa (8 kierunków), zapamiętane w przeglądarce ----
+// ---- ustawienia pada 1 i 2, osobne, zapisane w urządzeniu (nie w telefonie) ----
+let sPad=1;   // pad, którego ustawienia są wczytane
+let sSeq=0;   // numer ostatniego żądania: spóźniona odpowiedź nie cofa suwaka
+const sIn=['sX','sY','sAnalog','sLefty','sReset'];
+function sSay(m,c){const e=$('sMsg');e.textContent=m;e.className=c||''}
+function sVals(){$('sXv').textContent=$('sX').value+'%';$('sYv').textContent=$('sY').value+'%'}
+async function setReq(opt,okMsg,errMsg){
+  const n=++sSeq;
+  try{
+    const r=await fetch('/api/pad?pad='+sPad,opt);if(!r.ok)throw 0;
+    const c=await r.json();if(n!=sSeq)return;
+    $('sX').min=$('sY').min=c.min;$('sX').value=c.x;$('sY').value=c.y;
+    $('sAnalog').checked=!!c.analog;$('sLefty').checked=!!c.lefty;
+    document.body.classList.toggle('lefty',!!c.lefty);
+    sIn.forEach(i=>$(i).disabled=false);sVals();sSay(okMsg,'ok');
+  }catch(e){if(n==sSeq)sSay(errMsg,'err')}
+}
+function setLoad(n){sPad=n;$('s1').classList.toggle('cur',n==1);$('s2').classList.toggle('cur',n==2);
+  sIn.forEach(i=>$(i).disabled=true);sSay(tt('loading'));setReq({cache:'no-store'},'',tt('wLoadErr'))}
+const setSave=o=>setReq({method:'POST',body:new URLSearchParams(o)},tt('sSaved'),tt('sSaveErr'));
+$('sX').oninput=$('sY').oninput=()=>{sSeq++;sVals()};
+['sX','sY','sAnalog','sLefty'].forEach(i=>$(i).onchange=()=>setSave({x:$('sX').value,y:$('sY').value,
+  analog:$('sAnalog').checked?1:0,lefty:$('sLefty').checked?1:0}));
+$('s1').onclick=()=>setLoad(1);$('s2').onclick=()=>setLoad(2);
+$('sReset').onclick=()=>setSave({reset:1});
+$('sForm').onsubmit=e=>e.preventDefault();
+// ---- krzyżak albo gałka analogowa (8 kierunków i siła wychylenia), zapamiętane w przeglądarce ----
 const mode=$('mode');
 function modeLabel(){mode.innerHTML=t(document.body.classList.contains('stick')?'dpad':'stick')}
 function setStick(on){document.body.classList.toggle('stick',on);modeLabel();
   try{localStorage.stick=on?1:0}catch(e){}stickEnd()}
 mode.onclick=()=>setStick(!document.body.classList.contains('stick'));
-const base=$('base'),knob=$('knob');let stickId=null,stickBits=0;
+const base=$('base'),knob=$('knob');let stickId=null,stickBits=0,tilt=0;
 function stickMove(e){
   const r=base.getBoundingClientRect(),R=r.width/2;
   let dx=e.clientX-(r.left+R),dy=e.clientY-(r.top+R);
   const d=Math.hypot(dx,dy),max=R*0.62;
   if(d>max){dx=dx*max/d;dy=dy*max/d}
   knob.style.transform='translate(calc(-50% + '+dx+'px),calc(-50% + '+dy+'px))';
-  let b=0;
-  if(d>R*0.22){                       // martwa strefa w środku
+  let b=0,w=0;
+  const dead=R*0.22;                  // martwa strefa w środku
+  if(d>dead){
+    // siła 5..100 co 5; pełna już przy 90% drogi gałki, żeby łatwo ją utrzymać
+    w=Math.min(100,Math.ceil((d-dead)/(max*0.9-dead)*20)*5);
     const a=Math.atan2(-dy,dx)*180/Math.PI;   // 0 = prawo, 90 = góra
     const s=((Math.round(a/45)%8)+8)%8;       // 8 sektorów po 45 stopni
     b=[8,9,1,5,4,6,2,10][s];          // bity: 1 góra, 2 dół, 4 lewo, 8 prawo
   }
-  if(b!=stickBits){stickBits=b;if(navigator.vibrate&&b)navigator.vibrate(8);upd()}
+  if(b!=stickBits&&navigator.vibrate&&b)navigator.vibrate(8);
+  if(b!=stickBits||w!=tilt){stickBits=b;tilt=w;upd()}
 }
-function stickEnd(){stickId=null;stickBits=0;knob.style.transform='translate(-50%,-50%)';upd()}
+function stickEnd(){stickId=null;stickBits=tilt=0;knob.style.transform='translate(-50%,-50%)';upd()}
 try{setStick(localStorage.stick=='1')}catch(e){setStick(false)}
 // ---- pełny ekran + poziomo (Android) ----
 const fs=$('fs'),de=document.documentElement;
@@ -246,20 +297,22 @@ fs.onclick=async()=>{try{
   else{await (de.requestFullscreen||de.webkitRequestFullscreen).call(de);
     if(screen.orientation&&screen.orientation.lock)screen.orientation.lock('landscape').catch(()=>{});}
 }catch(e){}};
-// ---- WebSocket: 3 bajty [nr pada, maska lo, maska hi] ----
+// ---- WebSocket: 5 bajtów [nr pada, maska lo, maska hi, kierunki tylko z gałki, wychylenie 0..100] ----
 function conn(){
   setSt('conn');
   ws=new WebSocket('ws://'+location.host+'/ws');ws.binaryType='arraybuffer';
-  ws.onopen=()=>{setSt('ok');sent=-1;upd()};
+  ws.onopen=()=>{setSt('ok');sent='';upd()};
   ws.onclose=()=>{setSt('lost');setTimeout(conn,1000)};
 }
 function send(m,force){
   if(!pad||!ws||ws.readyState!=1)return;
-  if(m!=sent||force){ws.send(new Uint8Array([pad,m&255,m>>8]));sent=m}
+  const s=m&stickBits&~btns,d=[pad,m&255,m>>8,s,s?tilt:0],k=d.join();
+  if(k!=sent||force){ws.send(new Uint8Array(d));sent=k}
 }
 const K={ArrowUp:0,ArrowDown:1,ArrowLeft:2,ArrowRight:3,KeyX:4,KeyC:5,KeyZ:6,Enter:7,Escape:8,KeyM:9};
-function mask(){let m=keys|stickBits;for(const p of pts.values()){const el=document.elementFromPoint(p.x,p.y);
-  const b=el&&el.closest('[data-b]');if(b)m|=1<<b.dataset.b}return m}
+let btns=0;   // wciśnięte bez gałki: krzyżak, przyciski, klawiatura
+function mask(){let m=keys;for(const p of pts.values()){const el=document.elementFromPoint(p.x,p.y);
+  const b=el&&el.closest('[data-b]');if(b)m|=1<<b.dataset.b}btns=m;return m|stickBits}
 function upd(force){
   const m=pad?mask():0;
   document.querySelectorAll('#vPad [data-b]').forEach(b=>b.classList.toggle('on',!!(m&(1<<b.dataset.b))));
@@ -283,10 +336,10 @@ setInterval(()=>upd(true),500);   // co 0,5 s potwierdzenie stanu
 let wCfg=null;
 function wSay(m,c){const e=$('wMsg');e.textContent=m;e.className=c||''}
 function wMode(){return document.querySelector('input[name=mode]:checked').value}
-function wFill(){if(!wCfg)return;const sta=wMode()=='sta';
-  $('wSsid').value=sta?wCfg.ssid:wCfg.ap_ssid;$('wPass').value=sta?wCfg.pass:wCfg.ap_pass}
+// urządzenie nie odsyła haseł: pole jest zawsze puste i hasło wpisuje się od początku
+function wFill(){$('wPass').value='';if(wCfg)$('wSsid').value=wMode()=='sta'?wCfg.ssid:wCfg.ap_ssid}
 async function wifiLoad(){
-  wSay(tt('loading'));
+  wSay(tt('loading'));$('wPass').value='';
   try{const r=await fetch('/api/wifi',{cache:'no-store'});wCfg=await r.json();
     document.querySelector('input[name=mode][value='+wCfg.mode+']').checked=true;wFill();
     $('wNow').textContent=wCfg.now?tt('wNow')+wCfg.now:'';wSay('')}
@@ -299,10 +352,11 @@ $('wForm').onsubmit=async e=>{
   const ssid=$('wSsid').value,pass=$('wPass').value;
   if(ssid.length<1||ssid.length>32){wSay(tt('wSsidLen'),'err');return}
   if(pass.length>0&&pass.length<8){wSay(tt('wPassLen'),'err');return}
+  if(!pass&&!confirm(tt('wOpenAsk')))return;   // puste pole nie zostawia starego hasła
   wSay(tt('wSaving'));
   try{const r=await fetch('/api/wifi',{method:'POST',body:new URLSearchParams({mode:wMode(),ssid:ssid,pass:pass})});
     const m=await r.text();
-    if(r.ok){if(wCfg){if(wMode()=='sta'){wCfg.ssid=ssid;wCfg.pass=pass}else{wCfg.ap_ssid=ssid;wCfg.ap_pass=pass}}
+    if(r.ok){if(wCfg)wCfg[wMode()=='sta'?'ssid':'ap_ssid']=ssid;$('wPass').value='';
       wSay(tt('wSaved'),'ok')}else wSay(m,'err')}
   catch(e){wSay(tt('connErr'),'err')}
 };

@@ -21,5 +21,14 @@ void input_init(void);
 /** Player 1: physical buttons OR web pad 1, as a bit mask (1 = pressed). */
 uint32_t input_read(void);
 
+/**
+ * Buttons for the game: turns the tilt of the web pad stick into pulses, because the
+ * Mega Drive pad is digital (a direction held for half of the time = about half the speed).
+ * Call exactly once per emulated frame and player. The D-pad, the keyboard, the physical
+ * buttons and a stick at full strength are passed unchanged.
+ * player: 1 or 2, raw: mask from input_read() / input_read_p2().
+ */
+uint32_t input_game(int player, uint32_t raw);
+
 /** Player 2: web pad 2 only (/pad2), as a bit mask. */
 uint32_t input_read_p2(void);

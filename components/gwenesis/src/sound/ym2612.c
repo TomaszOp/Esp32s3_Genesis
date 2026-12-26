@@ -2487,4 +2487,17 @@ void gwenesis_ym2612_load_state() {
   saveGwenesisStateGetBuffer(state, "out_fm", out_fm, sizeof(out_fm));
   bitmask = saveGwenesisStateGet(state, "bitmask");
   saveGwenesisStateGetBuffer(state, "OPNREGS", OPNREGS, sizeof(OPNREGS));
+
+  /* Zapisana struktura zawiera wskaźniki, ważne tylko w tej wersji programu, która ją zapisała.
+     Ustawiamy je od nowa na podstawie rejestrów, żeby zapis działał po wgraniu nowej wersji. */
+  for (int c = 0; c < 6; c++)
+  {
+    for (int s = 0; s < 4; s++)
+    {
+      /* rejestry 0x30-0x3E, 0x130-0x13E: ta sama kolejność slotów co w OPNWriteReg() */
+      int r = (c >= 3 ? 0x100 : 0) + 0x30 + (s << 2) + (c % 3);
+      ym2612.CH[c].SLOT[s].DT = ym2612.OPN.ST.dt_tab[(OPNREGS[r] >> 4) & 7];
+    }
+    setup_connection(&ym2612.CH[c], c);
+  }
 }

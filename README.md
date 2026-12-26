@@ -30,7 +30,7 @@ The developer documentation (modules, files and how they work together) is in **
   - *last game* (default): the last played game starts right away, otherwise the first ROM in `/roms/md`. If the console restarted after a crash, the game list opens instead, so a game that crashes cannot lock the console in a restart loop.
   - *choose game*: the game list opens with the cursor on the last played game, so A starts it. Nothing is emulated until a game is chosen (on the console or on the 🎮 GAMES web page). B or MENU leads to a short menu with only *Choose game*, *Settings* and *Information*.
   - With no games at all the screen says how to upload one and shows the console's Wi-Fi address; the list opens by itself once a game is uploaded.
-- **Languages:** English and Polish for the on-screen menu and the web page. The default is set in `board.h`.
+- **Languages:** English, Polish, Spanish, French, German, Czech and Russian for the on-screen menu and the web page. Change it in *Settings*. The default is set in `board.h`.
 
 ### Controls (physical buttons)
 | Button | In game | In the menu |
@@ -75,7 +75,7 @@ These images are rendered from the real menu code, at 2× the LCD resolution.
 | Wi-Fi and web pad | on / off | off saves power; hold MENU at boot to turn it back on |
 | Console region | auto / USA / Europe / Japan | takes effect after "Reset game" |
 | LCD test at boot | on / off | 5 s colour bars and "LCD OK" |
-| Language / Język | English / polski | menu and web page |
+| Language / Język | polski / English / español / français / Deutsch / čeština / русский | menu and web page |
 | Power-on start | last game / choose game | what happens when the console is switched on |
 | Restore defaults | – | the values from `board.h` |
 
@@ -113,6 +113,7 @@ The page works best in landscape mode. **⛶ full screen** hides the browser bar
 **Wi-Fi page** (`/wifi`)
 - **Own network:** the ESP32 is the access point. You can set its name and password. An empty password gives an open network, otherwise use 8–63 characters.
 - **Connect to a router:** your home network name and password.
+- **The password is never shown.** The device does not send saved passwords to the page, so the field is always empty and you type the password again with every change. Saving with an empty field means an open network (the page asks first).
 - **Save** stores the settings in the device. They take effect after **Restart**.
 - If the router does not answer within 15 s, the device creates its own network, so the page can always be reached.
 - The ESP32 supports 2.4 GHz networks only.
@@ -123,11 +124,37 @@ The page works best in landscape mode. **⛶ full screen** hides the browser bar
 
 **Pad page** (`/pad1`, `/pad2`)
 - D-pad, **A B C**, **START**, **MENU** (opens the on-screen menu) and **MUTE**.
-- **◉ stick / ✚ D-pad** switches between the D-pad and an 8-direction analog stick.
-- **⇄ left-handed** swaps the sides.
+- **◉ stick / ✚ D-pad** switches between the D-pad and an 8-direction analog stick. With **Graduated analog** on (see Settings), a slight tilt moves slower.
+- **⚙ settings** opens the settings of this pad.
 - **PAD 1 / PAD 2** tabs at the top switch the pad without leaving full screen.
-- Pad 1 is red, pad 2 is blue. The phone browser remembers the stick and left-handed choices.
+- Pad 1 is red, pad 2 is blue. The phone browser remembers the stick or D-pad choice.
 - Keyboard on a computer (pad 1): arrows, Z X C = A B C, Enter = START, Esc = MENU, M = MUTE.
+
+**Settings page** (`/settings`)
+
+![Settings](docs/web_settings_en.png)
+
+- The **PAD 1** and **PAD 2** tabs hold separate settings. They are saved in the device after every change and work at once, on any phone.
+- **Left/right** and **up/down sensitivity** (30–100%): how fast a full tilt of the stick works in each axis.
+- **Graduated analog:** on = a slight tilt moves slower, off (default) = every tilt works the same.
+- **Left-handed** swaps the sides of the pad.
+- **Reset** restores the defaults of the open tab. They are set in `src/board.h` (`DEF_PAD_SENS_X`, `DEF_PAD_SENS_Y`, `DEF_PAD_ANALOG`, `DEF_PAD_LEFTY`), the same for both pads.
+- The D-pad, the keyboard and the physical buttons are not affected by the sliders or graduated analog.
+
+**Graduated analog**
+
+With this option on, a slight tilt of the stick moves the character slowly and a full tilt moves it fastest. The Mega Drive pad only knows a pressed or a released direction, so the emulator makes slower movement out of short presses: the slighter the tilt, the shorter the time the direction is pressed.
+
+It is useful only in some games, so it is off by default:
+
+| Game | Graduated analog |
+|---|---|
+| Constant walking or flying speed (shooters, beat 'em ups) | worth trying, the movement may be slightly jerky |
+| Acceleration, e.g. **Sonic** | better off: with a slight tilt the character hardly moves |
+| Run after a double tap, special moves, crouching | better off: short presses can trigger or break a move |
+| Moving by whole squares, menus inside games | better off: the cursor may jump several times |
+
+A sensitivity below 100% also makes short presses, even with a full tilt. For games where graduated analog is better off, set both sliders to 100% too.
 
 ---
 
@@ -262,7 +289,7 @@ Opis programu dla programisty (moduły, pliki i jak współpracują) jest w **[S
   - *ostatnia gra* (domyślnie): od razu startuje ostatnio uruchomiona gra, a gdy jej nie ma, pierwsza z `/roms/md`. Gdy konsola uruchomiła się ponownie po awarii, otwiera się lista gier, więc gra, która powoduje awarię, nie zablokuje konsoli w pętli restartów.
   - *wybór gry*: otwiera się lista gier z kursorem na ostatniej grze, więc A ją uruchamia. Nic nie jest emulowane, dopóki nie wybierzesz gry (na konsoli albo na stronie 🎮 GRY). B lub MENU prowadzi do krótkiego menu z samymi pozycjami *Wybierz grę*, *Ustawienia* i *Informacje*.
   - Gdy nie ma żadnej gry, ekran podpowiada, jak ją wgrać, i pokazuje adres Wi-Fi konsoli; po wgraniu gry lista otwiera się sama.
-- **Języki:** polski i angielski, w menu na ekranie i na stronie WWW. Domyślny ustawia się w `board.h`.
+- **Języki:** polski, angielski, hiszpański, francuski, niemiecki, czeski i rosyjski, w menu na ekranie i na stronie WWW. Zmienia się go w *Ustawieniach*. Domyślny ustawia się w `board.h`.
 
 ### Sterowanie (przyciski urządzenia)
 | Przycisk | W grze | W menu |
@@ -307,7 +334,7 @@ Obrazki są wygenerowane z prawdziwego kodu menu, w powiększeniu 2× względem 
 | Wi-Fi i pad WWW | wł. / wył. | wyłączone oszczędza prąd; MENU przy starcie włącza je z powrotem |
 | Region konsoli | auto / USA / Europa / Japonia | działa po „Reset gry” |
 | Test LCD przy starcie | wł. / wył. | 5 s pasów kolorów i napis „LCD OK” |
-| Język / Language | polski / English | menu i strona WWW |
+| Język / Language | polski / English / español / français / Deutsch / čeština / русский | menu i strona WWW |
 | Start konsoli | ostatnia gra / wybór gry | co się dzieje po włączeniu konsoli |
 | Przywróć domyślne | – | wartości z `board.h` |
 
@@ -345,6 +372,7 @@ Stronę najlepiej trzymać poziomo. **⛶ pełny ekran** chowa paski przeglądar
 **Strona Wi-Fi** (`/wifi`)
 - **Własna sieć:** ESP32 jest punktem dostępowym. Można ustawić nazwę i hasło. Puste hasło daje sieć otwartą, inaczej 8–63 znaki.
 - **Połącz z routerem:** nazwa i hasło sieci domowej.
+- **Hasło nie jest pokazywane.** Urządzenie nie odsyła zapisanych haseł na stronę, więc pole jest zawsze puste i przy każdej zmianie wpisuje się hasło od początku. Zapis z pustym polem oznacza sieć otwartą (strona najpierw o to pyta).
 - **Zapisz** zapamiętuje ustawienia w urządzeniu. Działają po **Restarcie**.
 - Jeśli router nie odpowie w ciągu 15 s, urządzenie tworzy własną sieć, więc na stronę zawsze da się wejść.
 - ESP32 obsługuje tylko sieci 2,4 GHz.
@@ -355,11 +383,37 @@ Stronę najlepiej trzymać poziomo. **⛶ pełny ekran** chowa paski przeglądar
 
 **Strona pada** (`/pad1`, `/pad2`)
 - Krzyżak, **A B C**, **START**, **MENU** (otwiera menu na ekranie) i **MUTE**.
-- **◉ gałka / ✚ krzyżak** przełącza krzyżak na gałkę analogową z 8 kierunkami.
-- **⇄ leworęczny** zamienia strony.
+- **◉ gałka / ✚ krzyżak** przełącza krzyżak na gałkę analogową z 8 kierunkami. Z włączonym **stopniowanym analogiem** (Ustawienia) małe wychylenie to wolniejszy ruch.
+- **⚙ ustawienia** otwiera ustawienia tego pada.
 - Zakładki **PAD 1 / PAD 2** u góry zmieniają pad bez wychodzenia z pełnego ekranu.
-- Pad 1 jest czerwony, pad 2 niebieski. Wybór gałki i układu dla leworęcznych zapamiętuje przeglądarka telefonu.
+- Pad 1 jest czerwony, pad 2 niebieski. Wybór gałki albo krzyżaka zapamiętuje przeglądarka telefonu.
 - Klawiatura komputera (pad 1): strzałki, Z X C = A B C, Enter = START, Esc = MENU, M = MUTE.
+
+**Strona ustawień** (`/settings`)
+
+![Ustawienia](docs/web_settings_pl.png)
+
+- Zakładki **PAD 1** i **PAD 2** mają osobne ustawienia. Zapisują się w urządzeniu po każdej zmianie i działają od razu, na każdym telefonie.
+- **Czułość lewo/prawo** i **góra/dół** (30–100%): jak szybko działa pełne wychylenie gałki w każdej osi.
+- **Stopniowany analog:** włączony = małe wychylenie to wolniejszy ruch, wyłączony (domyślnie) = każde wychylenie działa tak samo.
+- **Leworęczny** zamienia strony pada.
+- **Reset** przywraca wartości domyślne otwartej zakładki. Są w `src/board.h` (`DEF_PAD_SENS_X`, `DEF_PAD_SENS_Y`, `DEF_PAD_ANALOG`, `DEF_PAD_LEFTY`), wspólne dla obu padów.
+- Suwaki i stopniowanie nie zmieniają krzyżaka, klawiatury ani fizycznych przycisków.
+
+**Stopniowany analog**
+
+Po włączeniu tej opcji małe wychylenie gałki porusza postać powoli, a pełne najszybciej. Pad Mega Drive zna tylko kierunek wciśnięty albo puszczony, więc emulator składa wolniejszy ruch z krótkich wciśnięć: im mniejsze wychylenie, tym krócej kierunek jest wciśnięty.
+
+Przydaje się tylko w niektórych grach, dlatego domyślnie jest wyłączony:
+
+| Gra | Stopniowany analog |
+|---|---|
+| Stała prędkość postaci lub statku (strzelanki, chodzone bijatyki) | warto spróbować, ruch może lekko szarpać |
+| Rozpędzanie, np. **Sonic** | lepiej wyłączyć: przy małym wychyleniu postać prawie stoi |
+| Bieg po dwukrotnym wciśnięciu, ciosy specjalne, kucanie | lepiej wyłączyć: krótkie wciśnięcia mogą wywołać albo zepsuć ruch |
+| Ruch o całe pole, menu w grach | lepiej wyłączyć: kursor może przeskoczyć kilka razy |
+
+Czułość poniżej 100% też daje krótkie wciśnięcia, nawet przy pełnym wychyleniu. W grach, w których lepiej wyłączyć stopniowanie, ustaw też oba suwaki na 100%.
 
 ---
 

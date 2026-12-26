@@ -147,7 +147,9 @@ void z80_write_ctrl(unsigned int address, unsigned int value) {
       reset = 1;
     } else {
 
-      z80_pulse_reset();
+      /* Z80 startuje od adresu 0 tylko przy rzeczywistym końcu resetu. Sterowniki dźwięku SGDK
+         zapisują tu 1 w każdym obiegu pętli czekającej na Z80, więc był on ciągle cofany do początku. */
+      if (reset) z80_pulse_reset();
       reset = 0;
       reset_once = 1;
     }

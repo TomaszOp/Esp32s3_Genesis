@@ -2,7 +2,8 @@
  * settings.c - loading and saving settings_t in NVS (see settings.h).
  *
  * NVS namespace "genesis", one key per field:
- *   vol3 bright fskip wifi region lcdtest mute lang boot (uint8), lastrom (string).
+ *   vol3 bright fskip wifi region lcdtest mute lang boot
+ *   p1x p1y p1an p1left (web pad 1), p2x p2y p2an p2left (web pad 2) (uint8), lastrom (string).
  * ("vol3" replaced an older volume key with a different scale.)
  */
 #include "settings.h"
@@ -16,6 +17,22 @@
 
 settings_t settings;   // the global settings (see settings.h)
 
+// NVS keys of the web pads: x, y, analog, lefty
+static const char *const pad_keys[2][4] = {
+    { "p1x", "p1y", "p1an", "p1left" },
+    { "p2x", "p2y", "p2an", "p2left" },
+};
+
+void settings_pad_defaults(int pad)
+{
+    settings.pad[pad - 1] = (pad_cfg_t) {
+        .sens_x = DEF_PAD_SENS_X,
+        .sens_y = DEF_PAD_SENS_Y,
+        .analog = DEF_PAD_ANALOG,
+        .lefty = DEF_PAD_LEFTY,
+    };
+}
+
 void settings_defaults(void)
 {
     settings.volume = DEF_VOLUME;
@@ -27,6 +44,8 @@ void settings_defaults(void)
     settings.mute = DEF_MUTE;
     settings.lang = DEF_LANG;
     settings.boot_mode = DEF_BOOT_MODE;
+    settings_pad_defaults(1);
+    settings_pad_defaults(2);
 }
 
 // Limits v to the range lo..hi (protects against bad values in NVS)
@@ -49,6 +68,13 @@ void settings_load(void)
         if (nvs_get_u8(h, "mute", &v) == ESP_OK) settings.mute = v != 0;
         if (nvs_get_u8(h, "lang", &v) == ESP_OK) settings.lang = clampi(v, 0, LANG_COUNT - 1);
         if (nvs_get_u8(h, "boot", &v) == ESP_OK) settings.boot_mode = clampi(v, BOOT_LAST_GAME, BOOT_SELECT);
+        for (int i = 0; i < 2; i++) {
+            pad_cfg_t *p = &settings.pad[i];
+            if (nvs_get_u8(h, pad_keys[i][0], &v) == ESP_OK) p->sens_x = clampi(v, PAD_SENS_MIN, 100);
+            if (nvs_get_u8(h, pad_keys[i][1], &v) == ESP_OK) p->sens_y = clampi(v, PAD_SENS_MIN, 100);
+            if (nvs_get_u8(h, pad_keys[i][2], &v) == ESP_OK) p->analog = v != 0;
+            if (nvs_get_u8(h, pad_keys[i][3], &v) == ESP_OK) p->lefty = v != 0;
+        }
         size_t len = sizeof(settings.last_rom);
         if (nvs_get_str(h, "lastrom", settings.last_rom, &len) != ESP_OK) settings.last_rom[0] = 0;
         nvs_close(h);
@@ -58,7 +84,7 @@ void settings_load(void)
     audio_set_mute(settings.mute);
     LOGF_SETTINGS("głośność %d%s, jasność %d%%, frameskip %d, Wi-Fi %s, region %d, test LCD %s, język %s, start: %s",
              settings.volume, settings.mute ? " (mute)" : "", settings.brightness, settings.frameskip,
-             settings.wifi ? "wł." : "wył.", settings.region, settings.lcd_test ? "wł." : "wył.", settings.lang == LANG_EN ? "EN" : "PL",
+             settings.wifi ? "wł." : "wył.", settings.region, settings.lcd_test ? "wł." : "wył.", lang_code(),
              settings.boot_mode == BOOT_SELECT ? "wybór gry" : "ostatnia gra");
 }
 
@@ -75,6 +101,13 @@ void settings_save(void)
     nvs_set_u8(h, "mute", settings.mute);
     nvs_set_u8(h, "lang", settings.lang);
     nvs_set_u8(h, "boot", settings.boot_mode);
+    for (int i = 0; i < 2; i++) {
+        const pad_cfg_t *p = &settings.pad[i];
+        nvs_set_u8(h, pad_keys[i][0], p->sens_x);
+        nvs_set_u8(h, pad_keys[i][1], p->sens_y);
+        nvs_set_u8(h, pad_keys[i][2], p->analog);
+        nvs_set_u8(h, pad_keys[i][3], p->lefty);
+    }
     nvs_set_str(h, "lastrom", settings.last_rom);
     nvs_commit(h);   // one flash write for all keys
     nvs_close(h);
